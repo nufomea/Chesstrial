@@ -43,7 +43,7 @@ Stockfish 10이 깊이 8로 판정한 조용한 국면 약 1만 3천 개에 예�
 
 추천수는 표본 국면 100개에서 수당 2초(데스크톱급 CPU)로 확인했습니다. Stockfish 깊이 14 기준 평균 손해는 38cp, 100cp 이상 손해는 13개였습니다. 학습용으로는 쓸 만하지만 Stockfish를 대신하지는 못합니다. 휴대폰에서는 더 얕게 읽습니다.
 
-Stockfish는 `tools/`의 측정에만 썼으며 앱과 의존성에 포함하지 않습니다. 배치의 칸별 표는 [Simplified Evaluation Function](https://www.chessprogramming.org/Simplified_Evaluation_Function)에서 가져왔습니다.
+Stockfish는 `tools/`에서 가중치 조정, 측정, 오프닝 표의 점수 계산에만 썼습니다. 앱에는 계산된 점수만 들어가고 엔진은 포함하지 않습니다. 배치의 칸별 표는 [Simplified Evaluation Function](https://www.chessprogramming.org/Simplified_Evaluation_Function)에서 가져왔습니다.
 
 ## 엔진
 
@@ -67,7 +67,13 @@ SEE·2칸 TT·기대 창·이력 학습을 넣은 현재 버전은 직전 버전
 | ★ 최선수 · ✓ 좋은 수 | 엔진의 첫 번째 수 · 5%p 미만 손해 |
 | ?! · ? · ?? | 아쉬운 수 5%p · 실수 10%p · 큰 실수 15%p부터 |
 
-오프닝 표는 [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings)(CC0)의 이름 있는 수순 약 3,900개입니다. 국면으로 찾으므로 수 순서가 달라도 인식합니다. 표에 있다는 것은 알려진 수라는 뜻이지 최선이라는 뜻은 아닙니다.
+오프닝 표는 [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings)(CC0)의 이름 있는 수순 약 3,900개입니다. 국면으로 찾으므로 수 순서가 달라도 인식합니다. 표에 있다는 것은 알려진 수라는 뜻이지 최선이라는 뜻은 아닙니다. 이론수와 실수는 기보와 보드에도 배지로 표시합니다.
+
+## 오프닝에서의 추천
+
+이론 국면에서는 탐색 대신 오프닝 표를 씁니다. 표의 약 8천 국면을 Stockfish 10이 깊이 14로 미리 평가했고, 그 점수를 이론의 끝에서부터 거슬러 올려 추천수를 정합니다. 점수 차가 작으면 오차일 수 있어 이론 수순이 많은 수를 앞세우므로, 첫 줄의 점수가 둘째 줄보다 조금 낮을 수 있습니다. 추천할 이론수가 세 개보다 적으면 나머지 줄은 탐색으로 채웁니다.
+
+이론 국면 48개를 Stockfish 깊이 18로 다시 판정하니 추천수의 평균 손해는 30cp로, 1초 탐색의 57cp보다 작았습니다. 표를 쓰는 쪽과 쓰지 않는 쪽의 대국은 29승 31무 18패였지만, 판수가 적어 확정적인 차이는 아닙니다.
 
 ## 전술 설명
 
@@ -115,4 +121,4 @@ Pages의 하위 경로에서 열리도록 상대 경로로 빌드한다.
 
 ### tools
 
-가중치 조정과 측정 도구다. 앱에 포함되지 않으며 UCI 엔진의 경로를 직접 지정한다. sample.js로 국면을 모으고 tune.js로 조정한 뒤 accuracy.js로 확인한다. match.js는 다른 버전의 src 폴더와 대국시킨다. openings.js는 오프닝 표를 다시 만든다. 사용법은 각 파일 첫 줄에 있다.
+가중치 조정과 측정 도구다. 앱에 포함되지 않으며 UCI 엔진의 경로를 직접 지정한다. sample.js로 국면을 모으고 tune.js로 조정한 뒤 accuracy.js로 확인한다. match.js는 다른 버전의 src 폴더와 대국시킨다. openings.js는 오프닝 표를 다시 만들고(약 15분), opening-check.js는 표의 추천수를 검증한다. 사용법은 각 파일 첫 줄에 있다.

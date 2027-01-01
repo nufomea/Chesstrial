@@ -169,18 +169,18 @@ test("오프닝 표는 수 순서가 달라도 같은 국면을 찾는다", () =
   assert.equal(at("1. d4 Nf6 2. c4 e6 3. Nc3 Bb4").name, at("1. c4 e6 2. Nc3 Nf6 3. d4 Bb4").name);
   assert.equal(at("1. a4 h5 2. h4 a5 3. Ra3"), undefined);
 });
-test("오프닝 표의 추천은 합법이고 둘 차례인 쪽에 좋은 순서다", () => {
+test("오프닝 표는 주류 이론수를 추천하고 수순이 모두 합법이다", () => {
   for (const pgn of ["1. e4", "1. e4 e5 2. Nf3", "1. d4 Nf6 2. c4", "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3"]) {
     const fen = fenOf(pgn);
-    const sign = fen.includes(" w ") ? 1 : -1;
     const lines = bookLines(book, fen, 3);
     assert.ok(lines.length);
     for (const line of lines) {
-      assert.ok(sign * (lines[0].cp - line.cp) <= 110);
+      assert.ok(Math.abs(lines[0].cp - line.cp) <= 80);
       const game = new Chess(fen);
       for (const move of line.moves) game.move(move);
     }
   }
+  assert.ok(["e2e4", "d2d4"].includes(bookLines(book, START, 1)[0].moves[0]));
   assert.ok(!bookLines(book, fenOf("1. e4 e5 2. Nf3"), 3).some((l) => l.moves[0] === "d7d5"));
   assert.deepEqual(bookLines(book, fenOf("1. a4 h5 2. h4 a5 3. Ra3"), 3), []);
 });

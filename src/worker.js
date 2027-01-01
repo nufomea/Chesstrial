@@ -29,8 +29,9 @@ onmessage = ({ data: { start, moves, options, book } }) => {
   const missing = options.lines - known.length;
   if (!missing) return send([], true);
   // 표의 점수가 이 국면의 최선이므로 다른 수가 그보다 좋을 수는 없다.
-  const limit = pos.side ? Math.max : Math.min;
-  const cap = ({ lines }) => lines.map((l) => (l.mate ? l : { ...l, cp: limit(l.cp, known[0].cp) }));
+  const [limit, top] = pos.side ? [Math.max, Math.min] : [Math.min, Math.max];
+  const best = top(...known.map((l) => l.cp));
+  const cap = ({ lines }) => lines.map((l) => ({ ...l, mate: 0, cp: limit(l.cp, best) }));
   const rest = search(pos, {
     ...options,
     lines: missing,

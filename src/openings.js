@@ -78,20 +78,21 @@ export function buildBook(tree = openings) {
 
 export const lookup = (book, fen) => book?.get(keyOf(new Position(fen)));
 
-const TOLERANCE = 30; // 이론 밖의 최선수보다 이만큼 나빠도 이론수를 먼저 추천한다(cp).
-const PLAYABLE = 80; // 1순위보다 이 이상 나쁜 이론수는 추천하지 않는다.
+const MAINLINE = 8; // 이어지는 이론 수순이 두 배일 때마다 더하는 선호도(cp)
+const PLAYABLE = 80; // 가장 좋은 점수보다 이 이상 나쁜 이론수는 추천하지 않는다.
 
-// 둘 차례인 쪽에 좋은 순서로 정렬한 후보. 점수는 백 기준이며 이론 끝에서부터 거슬러 올린 값이다.
+// 추천할 순서로 정렬한 후보. 점수는 백 기준이며 이론 끝에서부터 거슬러 올린 값이다.
+// 점수 차가 작으면 오차일 수 있으므로 많이 연구된 수를 앞세운다.
 function candidates(entry) {
   const sign = entry.side ? -1 : 1;
   const list = [...entry.moves]
-    .map(([lan, child]) => ({ lan, entry: child.entry, cp: value(child.entry) }))
+    .map(([lan, child]) => ({ lan, entry: child.entry, cp: value(child.entry), lines: child.lines }))
     .filter((c) => c.cp !== null);
   if (entry.best && !entry.moves.has(entry.best))
-    list.push({ lan: entry.best, entry: null, cp: entry.cp - sign * TOLERANCE });
-  list.sort((a, b) => sign * (b.cp - a.cp));
-  for (const c of list) if (!c.entry) c.cp = entry.cp;
-  return list;
+    list.push({ lan: entry.best, entry: null, cp: entry.cp, lines: 0 });
+  const top = Math.max(...list.map((c) => sign * c.cp));
+  const rank = (c) => sign * c.cp + MAINLINE * Math.log2(c.lines + 1);
+  return list.filter((c) => top - sign * c.cp <= PLAYABLE).sort((a, b) => rank(b) - rank(a));
 }
 function value(entry) {
   if (entry.value === undefined) {
@@ -105,10 +106,7 @@ function value(entry) {
 export function bookLines(book, fen, count) {
   const root = lookup(book, fen);
   if (!root) return [];
-  const sign = root.side ? -1 : 1;
-  const list = candidates(root);
-  return list
-    .filter((c) => sign * (list[0].cp - c.cp) <= PLAYABLE)
+  return candidates(root)
     .slice(0, count)
     .map(({ lan, entry, cp }) => {
       const moves = [lan];

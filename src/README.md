@@ -24,7 +24,7 @@ negamax 탐색이다. 점수는 내부에서 둘 차례인 쪽 기준이고 결�
 
 ### src/engine.js, src/worker.js
 
-탐색을 Worker에서 실행한다. 새 요청이 오면 진행 중인 Worker를 종료한다. 반복 판정을 위해 시작 FEN과 진행 전체를 전달한다.
+탐색을 Worker에서 실행한다. 새 요청이 오면 진행 중인 Worker를 종료한다. 반복 판정을 위해 시작 FEN과 진행 전체를 전달한다. 이론 국면이면 book으로 받은 추천 수순을 앞에 두고 모자란 줄만 탐색한다.
 
 ### src/explain.js
 
@@ -36,7 +36,7 @@ findTactics는 수순을 재생해 전술 이름과 근거를 반환한다. 전�
 
 ### src/openings.js, src/openings.json
 
-json은 tools/openings.js가 만든 수순 트리이므로 직접 고치지 않는다. buildBook이 국면 해시 표로 바꾸고 한국어 이름을 붙인다.
+json은 tools/openings.js가 만든 수순 트리이므로 직접 고치지 않는다. buildBook이 국면 해시 표로 바꾸고 한국어 이름을 붙인다. bookLines는 미리 계산한 점수와 이론 수순의 수로 추천 수순을 만든다.
 
 ### src/graph.js
 
