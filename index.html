@@ -149,26 +149,24 @@
       <fieldset class="pick">
         <legend>상대 엔진</legend>
       </fieldset>
-      <fieldset class="pick">
+      <fieldset class="tune" data-key="time">
         <legend>한 수에 생각하는 시간</legend>
-        <label><input type="radio" name="think" value="200" /><span>0.2초</span></label>
-        <label><input type="radio" name="think" value="1000" checked /><span>1초</span></label>
-        <label><input type="radio" name="think" value="3000" /><span>3초</span></label>
-        <label><input type="radio" name="think" value="10000" /><span>10초</span></label>
+        <input type="range" min="0.1" max="60" step="0.1" value="1" aria-label="한 수에 생각하는 시간" />
+        <label><input type="number" min="0.1" max="60" step="0.1" value="1" inputmode="decimal" aria-label="한 수에 생각하는 시간 직접 입력" />초</label>
+        <small>0.1~60초. 오래 생각할수록 강해요.</small>
       </fieldset>
-      <fieldset class="pick">
-        <legend>내다보는 깊이 제한</legend>
-        <label><input type="radio" name="depth" value="1" /><span>1수</span></label>
-        <label><input type="radio" name="depth" value="2" /><span>2수</span></label>
-        <label><input type="radio" name="depth" value="4" checked /><span>4수</span></label>
-        <label><input type="radio" name="depth" value="8" /><span>8수</span></label>
-        <label><input type="radio" name="depth" value="0" /><span>제한 없음</span></label>
+      <fieldset class="tune" data-key="depth">
+        <legend>내다보는 깊이</legend>
+        <input type="range" min="1" max="30" step="1" value="4" aria-label="내다보는 깊이" />
+        <label><input type="number" min="1" max="30" step="1" value="4" inputmode="decimal" aria-label="내다보는 깊이 직접 입력" />수</label>
+        <label class="switch"><input type="checkbox" id="deep" />제한 없음</label>
+        <small>1~30수. 이 깊이까지 읽으면 시간이 남아도 둬요.</small>
       </fieldset>
-      <fieldset class="pick">
-        <legend>빈틈 (일부러 덜 좋은 수를 섞기)</legend>
-        <label><input type="radio" name="margin" value="0" /><span>없음</span></label>
-        <label><input type="radio" name="margin" value="50" checked /><span>조금</span></label>
-        <label><input type="radio" name="margin" value="150" /><span>많이</span></label>
+      <fieldset class="tune" data-key="margin">
+        <legend>빈틈</legend>
+        <input type="range" min="0" max="5" step="0.05" value="0.5" aria-label="빈틈" />
+        <label><input type="number" min="0" max="5" step="0.05" value="0.5" inputmode="decimal" aria-label="빈틈 직접 입력" />점</label>
+        <small>0~5점. 최선수보다 이만큼 나쁜 수까지 섞어 둬요. 폰 하나가 1점이고, 0이면 늘 최선수를 둬요.</small>
       </fieldset>
       <p>제한 시간과 내 색은 첫 화면에서 고른 대로 시작해요.</p>
       <div class="menu"><button id="fight" class="primary">대국 시작</button></div>

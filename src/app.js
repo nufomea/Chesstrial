@@ -262,7 +262,7 @@ function showStatus() {
 }
 
 const limits = ({ time, depth, margin }) =>
-  [`${time / 1000}초`, depth ? `깊이 ${depth}수` : "깊이 제한 없음", margin && (margin > 100 ? "빈틈 많이" : "빈틈 조금")]
+  [`${time / 1000}초`, depth ? `깊이 ${depth}수` : "깊이 제한 없음", margin && `빈틈 ${margin / 100}점`]
     .filter(Boolean)
     .join(" · ");
 
@@ -475,11 +475,54 @@ for (const [name, { name: label }] of Object.entries(MODELS)) {
   node.append(input, text);
   $("#bot fieldset").append(node);
 }
+
+// 엔진 제한. 슬라이더와 숫자 칸이 같은 값을 가리키고, 마지막에 정한 값을 기억한다.
+const LIMITS = "chesstrial-limits";
+const tunes = Object.fromEntries(
+  [...document.querySelectorAll(".tune")].map((row) => {
+    const [range, number] = row.querySelectorAll("input[type=range], input[type=number]");
+    // 범위를 벗어나거나 비운 값은 가장 가까운 허용값이나 직전 값으로 고친다.
+    const set = (value) => {
+      if (value !== "" && Number.isFinite(+value)) range.value = value;
+      number.value = range.value;
+    };
+    range.oninput = () => (number.value = range.value);
+    number.oninput = () => number.value !== "" && (range.value = number.value);
+    number.onchange = () => set(number.value);
+    return [row.dataset.key, { set, range, number }];
+  }),
+);
+function limitDepth() {
+  tunes.depth.range.disabled = tunes.depth.number.disabled = $("#deep").checked;
+}
+$("#deep").onchange = limitDepth;
+try {
+  const saved = JSON.parse(localStorage.getItem(LIMITS)) || {};
+  for (const key in tunes) tunes[key].set(saved[key] ?? "");
+  $("#deep").checked = saved.deep === true;
+} catch {
+  // 저장된 값을 못 읽으면 기본값을 쓴다.
+}
+limitDepth();
+
 $("#versus").onclick = () => $("#bot").showModal();
 $("#bot .close").onclick = () => $("#bot").close();
 $("#fight").onclick = () => {
   $("#bot").close();
-  const [time, depth, margin] = ["think", "depth", "margin"].map((name) => +choice(name));
+  const values = {};
+  for (const key in tunes) {
+    tunes[key].set(tunes[key].number.value);
+    values[key] = +tunes[key].range.value;
+  }
+  const deep = $("#deep").checked;
+  try {
+    localStorage.setItem(LIMITS, JSON.stringify({ ...values, deep }));
+  } catch {
+    // 저장하지 못해도 이번 대국에는 적용한다.
+  }
+  const time = Math.round(values.time * 1000),
+    depth = deep ? 0 : values.depth,
+    margin = Math.round(values.margin * 100);
   room = { host: true, bot: { model: choice("rival"), time, depth, margin } };
   engine = new Engine(room.bot.model);
   shown = null;
