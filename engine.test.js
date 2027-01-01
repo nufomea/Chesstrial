@@ -1,3 +1,4 @@
+import { Match } from "./src/match.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Chess } from "chess.js";
@@ -234,3 +235,39 @@ test("전술이 아닌 수에는 붙이지 않는다", () => {
   assert.deepEqual(findTactics("3qk3/8/8/8/8/8/8/3QK3 w - - 0 1", ["d1d8", "e8d8"]), []);
 });
 test("잘못된 수 거부", () => assert.throws(() => parse("1. e5")));
+
+test("대국 시계는 양쪽이 한 수씩 둔 뒤부터 흐르고 둔 쪽에 시간을 더한다", () => {
+  const match = new Match({ control: { time: 60000, increment: 2000 }, now: 0 });
+  match.play("e2e4", 5000);
+  match.play("e7e5", 9000);
+  assert.deepEqual(match.clock, { w: 60000, b: 60000 });
+  match.play("g1f3", 19000);
+  assert.deepEqual(match.clock, { w: 52000, b: 60000 });
+  assert.equal(match.left("b", 29000), 50000);
+  match.timeout("b", 79000);
+  assert.deepEqual(match.result, { winner: "w", reason: "time" });
+  assert.equal(match.left("b", 99000), 0);
+});
+test("받은 대국 상태를 복원하고 빠진 수를 합친다", () => {
+  const a = new Match({ control: { time: 60000, increment: 0 }, now: 0 });
+  for (const m of ["f2f3", "e7e5"]) a.play(m, 0);
+  const wire = (m) => JSON.parse(JSON.stringify(m.pack(0)));
+  const b = Match.unpack(wire(a), 0);
+  assert.deepEqual(wire(b), wire(a));
+  a.play("g2g4", 1000);
+  a.play("d8h4", 2000);
+  assert.deepEqual(a.result, { winner: "b", reason: "checkmate" });
+  const old = wire(b);
+  assert.deepEqual(b.merge(wire(a), 2000).played.map((m) => m.san), ["g4", "Qh4#"]);
+  assert.deepEqual(b.result, a.result);
+  assert.equal(a.merge(old).behind, true);
+  assert.equal(a.merge(wire(b)).behind, false);
+});
+test("잘못된 대국 메시지는 거절한다", () => {
+  const good = new Match().pack();
+  for (const bad of [{ moves: ["e2e5"] }, { moves: "e2e4" }, { number: "1" }, { white: "x" }, { control: { time: -1, increment: 0 } }, { result: { winner: "w", reason: "checkmate" } }])
+    assert.throws(() => Match.unpack({ ...good, ...bad }));
+  const match = new Match();
+  match.play("e2e4");
+  assert.throws(() => match.merge({ ...good, moves: ["d2d4"] }));
+});

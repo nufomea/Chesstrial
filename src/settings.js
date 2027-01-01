@@ -1,0 +1,72 @@
+import { shapeNames, materialNames } from "./pieces.js";
+
+export const boardNames = {
+  walnut: "월넛",
+  marble: "대리석",
+  midnight: "미드나이트",
+  neon: "네온",
+  emerald: "에메랄드",
+  frost: "프로스트",
+};
+export const captureNames = {
+  shatter: "산산조각",
+  fly: "날려버리기",
+  slash: "두 동강",
+  burn: "불태우기",
+  none: "없음",
+};
+export const mateNames = {
+  topple: "모두 쓰러지기",
+  shatter: "모두 부서지기",
+  blast: "폭풍에 날아가기",
+  burn: "재가 되기",
+  none: "없음",
+};
+// 한 번에 고르는 보드와 기물 조합
+export const presets = {
+  royal: { name: "로열", board: "walnut", shape: "classic", material: "gold" },
+  classic: { name: "클래식", board: "marble", shape: "classic", material: "ivory" },
+  neon: { name: "네온", board: "neon", shape: "classic", material: "neon" },
+  crystal: { name: "크리스털", board: "midnight", shape: "classic", material: "crystal" },
+  minimal: { name: "미니멀", board: "emerald", shape: "modern", material: "flat" },
+};
+const choices = {
+  board: boardNames,
+  shape: shapeNames,
+  material: materialNames,
+  capture: captureNames,
+  mate: mateNames,
+};
+
+const KEY = "chesstrial-style";
+// 기기에서 '동작 줄이기'를 켰으면 효과를 끈 채로 시작한다. 직접 고르면 그 선택을 따른다.
+export const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const style = {
+  board: "walnut",
+  shape: "classic",
+  material: "gold",
+  capture: calm ? "none" : "shatter",
+  mate: calm ? "none" : "topple",
+  sound: true,
+};
+try {
+  const saved = JSON.parse(localStorage.getItem(KEY)) || {};
+  for (const key in choices) if (Object.hasOwn(choices[key], saved[key])) style[key] = saved[key];
+  if (typeof saved.sound === "boolean") style.sound = saved.sound;
+} catch {
+  // 저장소를 못 쓰는 브라우저에서는 기본값으로 시작한다.
+}
+
+const listeners = new Set();
+export const onStyle = (listener) => listeners.add(listener);
+export function setStyle(values) {
+  Object.assign(style, values);
+  try {
+    localStorage.setItem(KEY, JSON.stringify(style));
+  } catch {
+    // 저장하지 못해도 이번 화면에는 적용한다.
+  }
+  document.documentElement.dataset.board = style.board;
+  for (const listener of listeners) listener();
+}
+document.documentElement.dataset.board = style.board;

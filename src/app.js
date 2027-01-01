@@ -1,485 +1,483 @@
 import "@fontsource-variable/noto-sans-kr";
-import "@fontsource/jua";
 import { Chess } from "chess.js";
-import { parse, replay } from "./record.js";
-import { evaluate, score } from "./evaluate.js";
-import { explain, judge, winChance } from "./explain.js";
-import { Engine } from "./engine.js";
-import { buildBook, lookup } from "./openings.js";
-import { Position, uci } from "./position.js";
-import { findTactics, MEANING } from "./tactics.js";
-import { Graph } from "./graph.js";
+import { Board } from "./board.js";
+import { Demo } from "./demo.js";
+import { Link, randomId } from "./net.js";
+import { Match } from "./match.js";
+import { pieceSrc } from "./pieces.js";
+import { style, onStyle } from "./settings.js";
+import { openStudio } from "./studio.js";
+import { sound } from "./sound.js";
 
 const $ = (selector) => document.querySelector(selector);
-const glyph = { p: "♟", n: "♞", b: "♝", r: "♜", q: "♛", k: "♚" };
-const FOCUS = { time: 5000, lines: 3 }; // 보고 있는 국면
-const REVIEW = { time: 400, lines: 2 }; // 그래프용 나머지 국면. 유일수 판정에 차선수가 필요하다.
-const LINE_LENGTH = 8;
+const SESSION = "chesstrial-room"; // 탭마다 따로 저장해 새로고침해도 대국을 이어 간다.
+const GRACE = 3000; // 상대 시계가 0이 된 뒤 상대의 통보를 기다리는 시간
+const WORTH = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+const KOREAN = { w: "백", b: "흑" };
+const rival = (color) => (color === "w" ? "b" : "w");
 
-let record = { start: new Chess().fen(), moves: [] };
-let index = 0;
-let game,
-  targets = [],
-  selected,
-  data;
-const focus = new Engine(), // 보고 있는 국면
-  review = new Engine(); // 나머지 국면
-const cache = new Map(); // 진행 → 엔진 분석
-const opened = new Set(); // 펼쳐 둔 평가 기준
-let book; // 국면 → 오프닝. 이름과 등급 표시에만 쓰며 첫 화면을 그린 뒤 만든다.
-const graph = new Graph($("#graph"), $("#tip"), (i) => go(i));
+let room = null; // { id, host, token, control, white }  같은 기기 대국이면 id가 없다.
+let link = null;
+let match = null;
+let shown = null; // 결과 창을 이미 띄운 판
+let offers = {}; // 무승부와 재대국 제안: { myDraw, theirDraw, myRematch, theirRematch }
+let analysis = null; // 처음 요청할 때 내려받는 분석 모듈
 
-const uciMoves = (n) => record.moves.slice(0, n).map((m) => m.lan);
-const keyOf = (n) => record.start + "|" + uciMoves(n).join(" ");
-const text = ({ cp, mate }) =>
-  mate ? (mate > 0 ? "+" : "−") + "M" + Math.abs(mate) : score(cp);
-const numbered = (m, first) => {
-  const number = m.before.split(" ")[5];
-  return (m.color === "w" ? number + ". " : first ? number + "… " : "") + m.san;
-};
+const board = new Board($("#playboard"), {
+  drag: true,
+  movesFrom: (square) => {
+    if (!match || match.result || view !== "game") return [];
+    if (room.id && match.turn !== myColor()) return [];
+    return match.chess.moves({ square, verbose: true });
+  },
+  onMove: (move, from) => {
+    const played = match.play(move.lan);
+    offers.myDraw = offers.theirDraw = false;
+    sync();
+    board.play(match.chess, played, { from }).then(conclude);
+    update();
+  },
+});
+const demo = new Demo($("#demo"));
 
-function element(tag, className, content) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (content !== undefined) node.textContent = content;
-  return node;
+// 내 색. 같은 기기 대국이면 없다.
+function myColor() {
+  if (!room?.id || !match) return null;
+  return (match.white === "host") === room.host ? "w" : "b";
 }
 
-const isError = (grade) => grade?.kind === "mistake" || grade?.kind === "blunder";
-// 흔한 최선수와 좋은 수를 뺀 모든 등급은 기보와 보드에도 배지를 붙인다.
-const isMarked = (grade) => grade && !["best", "good"].includes(grade.kind);
-function badge(grade) {
-  const node = element("i", "badge " + grade.kind, grade.mark);
-  node.ariaLabel = grade.name;
-  return node;
+/* ---- 화면 전환 ---- */
+
+let view = "";
+function show(name) {
+  view = name;
+  for (const node of document.querySelectorAll("[data-view]")) node.hidden = node.dataset.view !== name;
+  $("#home").hidden = name === "lobby";
+  scrollTo(0, 0);
+  if (name === "lobby") demo.loop();
+  else demo.stop();
+  if (name !== "analysis") analysis?.leave();
 }
 
-/* ---- 수 두기 ---- */
-
-function askPromotion() {
-  const dialog = $("#promotion");
-  dialog.returnValue = "";
-  dialog.showModal();
-  return new Promise((resolve) =>
-    dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true }),
-  );
+let toastTimer;
+function toast(text, actions = []) {
+  clearTimeout(toastTimer);
+  const buttons = actions.map(([label, run]) => {
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.onclick = () => {
+      $("#toast").hidden = true;
+      run();
+    };
+    return button;
+  });
+  $("#toast").replaceChildren(text, ...buttons);
+  $("#toast").hidden = !text;
+  // 모달 창 위에도 보이도록 열려 있는 창 안으로 옮긴다.
+  ($("dialog[open]") || document.body).append($("#toast"));
+  if (!actions.length) toastTimer = setTimeout(() => ($("#toast").hidden = true), 3500);
 }
 
-function play(move) {
-  const old = record.moves[index];
-  if (old?.san !== move.san) {
-    if (old && !confirm("이 수 이후의 기보를 새 진행으로 교체할까요?")) return;
-    record.moves.splice(index, Infinity, move);
-  }
-  go(index + 1);
+/* ---- 대국 ---- */
+
+function save() {
+  if (!room?.id) return;
+  sessionStorage.setItem(SESSION, JSON.stringify({ room, match: match?.pack(), at: Date.now(), ended: shown }));
+}
+function sync() {
+  save();
+  link?.send({ type: "state", ...match.pack() });
+}
+function begin(next) {
+  match = next;
+  offers = {};
+  $("#result").close();
+  $("#invite").close();
+  $("#toast").hidden = true;
+  show("game");
+  board.flip(myColor() === "b");
+  board.set(match.chess, match.moves.at(-1));
+  save();
+  update();
+  if (!match.moves.length) sound("start");
+  conclude();
+}
+function rematch() {
+  const white = match.white === "host" ? "guest" : "host";
+  begin(new Match({ number: match.number + 1, control: match.control, white }));
+  if (link) sync();
+}
+function askRematch() {
+  if (!room.id) return rematch();
+  if (link.status !== "open") return toast("상대와 연결이 끊겨 있어요.");
+  link.send({ type: "rematch", number: match.number });
+  offers.myRematch = true;
+  if (!offers.theirRematch) toast("다시 두자고 물어봤어요.");
+  agreeRematch();
+  update();
+}
+// 둘 다 원하면 방을 만든 쪽이 색을 바꿔 새 판을 연다.
+function agreeRematch() {
+  if (offers.myRematch && offers.theirRematch && room.host) rematch();
 }
 
-async function clickSquare(square) {
-  if (game.isGameOver()) return;
-  let choice = targets.find((m) => m.to === square);
-  if (choice) {
-    if (choice.promotion) {
-      const options = targets;
-      const type = await askPromotion();
-      choice = options.find((m) => m.to === square && m.promotion === type);
-      if (!choice) return;
+function receive(message) {
+  try {
+    if (message.type === "state") receiveState(message);
+    else if (!match) return;
+    else if (message.type === "rematch" && match.result && message.number === match.number) {
+      offers.theirRematch = true;
+      if (!offers.myRematch) toast("상대가 한 판 더 두자고 해요.", [["좋아요", askRematch], ["닫기", () => {}]]);
+      agreeRematch();
+    } else if (message.type === "draw" && !match.result) {
+      offers.theirDraw = true;
+      toast("상대가 무승부를 제안했어요.", [
+        ["수락", () => offers.theirDraw && end(null, "agreement")],
+        ["거절", () => ((offers.theirDraw = false), link?.send({ type: "decline" }))],
+      ]);
+    } else if (message.type === "decline" && offers.myDraw) {
+      offers.myDraw = false;
+      toast("상대가 무승부를 거절했어요.");
     }
-    play(choice);
-  } else {
-    selected =
-      selected !== square && game.get(square)?.color === game.turn() ? square : null;
-    targets = selected ? game.moves({ square, verbose: true }) : [];
-    board();
+    update();
+  } catch (error) {
+    console.warn("상대의 메시지를 무시합니다.", error);
   }
 }
-
-function board() {
-  $("#board").replaceChildren();
-  const last = record.moves[index - 1];
-  for (let i = 0; i < 64; i++) {
-    const file = "abcdefgh"[i % 8],
-      rank = 8 - Math.floor(i / 8);
-    const square = file + rank,
-      piece = game.get(square);
-    const btn = element("button", ((i % 8) + rank) % 2 ? "dark" : "light");
-    btn.ariaLabel = square + (piece ? " " + piece.color + piece.type : "");
-    if (last && [last.from, last.to].includes(square)) btn.classList.add("recent");
-    if (selected === square) btn.classList.add("selected");
-    if (targets.some((m) => m.to === square)) btn.classList.add("target");
-    btn.dataset.square = square;
-    btn.dataset.rank = file === "a" ? rank : "";
-    btn.dataset.file = rank === 1 ? file : "";
-    if (piece) btn.append(element("span", piece.color, glyph[piece.type] + "\uFE0E"));
-    btn.onclick = () => clickSquare(square);
-    $("#board").append(btn);
-  }
-}
-
-/* ---- 엔진 ---- */
-
-// 종국이면 탐색 없이 점수를 정한다.
-function finished(g) {
-  if (!g.isGameOver()) return null;
-  const mated = g.isCheckmate();
-  const cp = mated ? (g.turn() === "w" ? -10000 : 10000) : 0;
-  return { depth: 0, done: true, lines: [{ cp, mate: 0, moves: [] }], over: mated ? "메이트" : "무승부" };
-}
-
-// 계산 중에는 더 깊은 기존 결과를 지키고, 세 수순 계산이 끝나면 항상 교체한다.
-function store(key, result) {
-  const old = cache.get(key);
-  if (!result.lines.length || (!result.complete && old?.depth > result.depth)) return;
-  cache.set(key, result);
-}
-
-function analyze() {
-  const key = keyOf(index);
-  const known = cache.get(key);
-  focus.stop();
-  const over = finished(game);
-  if (over) cache.set(key, over);
-  else if (!known?.complete)
-    focus.analyze(record.start, uciMoves(index), FOCUS, (result) => {
-      store(key, { ...result, complete: result.done });
-      showEngine();
-    });
-  reviewNext();
-}
-
-// 그래프의 빈 자리를 뒤에서부터 채운다. 뒤 국면을 읽은 전치표가 앞 국면의 판단을 돕는다.
-// 진행이 바뀌면 남은 결과는 버려진다.
-function reviewNext() {
-  if (review.busy) {
-    if (review.key && uciLine().startsWith(review.key)) return;
-    review.stop();
-  }
-  for (let n = record.moves.length; n >= 0; n--) {
-    const key = keyOf(n);
-    if (cache.has(key) || n === index) continue;
-    const over = n === record.moves.length && finished(replay(record, n));
-    if (over) {
-      cache.set(key, over);
-      continue;
-    }
-    review.key = key;
-    review.analyze(record.start, uciMoves(n), REVIEW, (result) => {
-      if (!result.done) return;
-      store(key, result);
-      showEngine();
-      reviewNext();
-    });
+function receiveState(data) {
+  if (!match || (!room.host && data.number > match.number)) {
+    if (!room.host) begin(Match.unpack(data));
     return;
   }
-}
-const uciLine = () => keyOf(record.moves.length);
-
-const facts = new Map(); // 수마다 변하지 않는 판정 재료
-function factsOf(n) {
-  const move = record.moves[n - 1];
-  const key = move.before + move.lan;
-  if (!facts.has(key)) {
-    const pos = new Position(move.before);
-    const legal = pos.legal();
-    const played = legal.find((m) => uci(m) === move.lan);
-    facts.set(key, { forced: legal.length === 1, fair: !!move.captured && pos.see(played) >= 0 });
+  if (data.number !== match.number) return data.number < match.number && sync();
+  // 내가 제안하지 않은 무승부 합의는 받아들이지 않는다.
+  if (data.result?.reason === "agreement" && !match.result && !offers.myDraw) return;
+  const { played, behind } = match.merge(data);
+  if (behind) sync();
+  save();
+  if (played.length) {
+    offers.myDraw = offers.theirDraw = false;
+    $("#toast").hidden = true;
   }
-  const { forced, fair } = facts.get(key);
-  // 되잡기와 손해 없는 포획은 교환에서 당연한 수다. 기물을 희생하는 포획은 남긴다.
-  return { forced, exchange: fair || (!!move.captured && captureSquare(n) === move.to) };
-}
-// n번째 수를 두기 직전에 상대가 기물을 잡은 칸
-const captureSquare = (n) => (record.moves[n - 2]?.captured ? record.moves[n - 2].to : undefined);
-
-function verdict(n) {
-  const before = cache.get(keyOf(n - 1))?.lines,
-    after = cache.get(keyOf(n))?.lines[0];
-  const move = record.moves[n - 1];
-  if (!move) return null;
-  const known = { ...factsOf(n), book: !!lookup(book, move.after) };
-  // 이론수와 강제수는 엔진을 기다리지 않고 정해진다.
-  if (!known.book && !known.forced && (!before || !after)) return null;
-  return { ...judge(move.color, move.lan, before, after?.cp, known), before: before?.[0], after };
-}
-
-// 지금까지 지나온 마지막 오프닝 이름
-function openingName() {
-  for (let n = index; n > 0; n--) {
-    const entry = lookup(book, record.moves[n - 1].after);
-    if (entry?.name) return entry.eco + " " + entry.name;
+  if (played.length === 1) board.play(match.chess, played[0]).then(conclude);
+  else {
+    if (played.length) board.set(match.chess, match.moves.at(-1));
+    conclude();
   }
-  return "";
 }
 
-function tacticRow({ kind, text }, lead) {
-  const row = element("div", "tactic");
-  row.append(element("b", "", (lead ? lead + " " : "") + kind), element("span", "", text), element("small", "", MEANING[kind]));
-  return row;
+function end(winner, reason) {
+  if (match.result) return;
+  match.finish(winner, reason);
+  sync();
+  update();
+  conclude();
 }
 
-// 잘 둔 수는 그 수의 전술을, 아쉬운 수는 놓친 전술과 상대에게 허용한 전술을 보여 준다.
-function tacticRows(grade) {
-  const move = record.moves[index - 1];
-  if (!move || !grade?.after) return [];
-  const { before, after } = grade;
-  if (!grade.bad)
-    return findTactics(move.before, [move.lan, ...after.moves], { recapture: captureSquare(index) })
-      .slice(0, 2)
-      .map((t) => tacticRow(t));
-  const missed = findTactics(move.before, before.moves, { plies: 3, recapture: captureSquare(index) })[0];
-  const allowed = findTactics(move.after, after.moves, { plies: 3, recapture: move.captured && move.to })[0];
-  return [missed && tacticRow(missed, "놓친"), allowed && tacticRow(allowed, "허용한")].filter(Boolean);
+// 끝난 판이면 효과를 보여 준 뒤 결과 창을 띄운다.
+async function conclude() {
+  const ended = match;
+  if (!ended?.result || shown === ended.number) return;
+  shown = ended.number;
+  save();
+  const { winner, reason } = ended.result;
+  board.select(null);
+  if (winner) await board.defeat(rival(winner), ended.moves.at(-1), reason === "checkmate");
+  await new Promise((resolve) => setTimeout(resolve, winner ? 700 : 400));
+  if (match === ended && view === "game") showResult();
 }
 
-function sanLine(line) {
-  const g = new Chess(game.fen());
-  return line.moves.slice(0, LINE_LENGTH).map((m) => g.move(m));
+const DRAWS = [
+  ["isStalemate", "스테일메이트"],
+  ["isInsufficientMaterial", "기물 부족"],
+  ["isThreefoldRepetition", "같은 국면 세 번 반복"],
+  ["isDrawByFiftyMoves", "50수 규칙"],
+];
+function resultText() {
+  const { winner, reason } = match.result;
+  const mine = myColor();
+  const why = {
+    checkmate: "체크메이트",
+    resign: "기권",
+    time: "시간 초과",
+    agreement: "합의",
+    draw: DRAWS.find(([test]) => match.chess[test]())?.[1],
+  }[reason];
+  const title = !winner ? "무승부" : !mine ? KOREAN[winner] + " 승리" : winner === mine ? "승리!" : "패배";
+  return { title, why: why + " · " + Math.ceil(match.moves.length / 2) + "수" };
+}
+function showResult() {
+  const { title, why } = resultText();
+  $("#result h2").textContent = title;
+  $("#result p").textContent = why;
+  $("#result").dataset.kind = !match.result.winner ? "draw" : title === "패배" ? "loss" : "win";
+  $("#result").showModal();
 }
 
 /* ---- 표시 ---- */
 
-function showEngine() {
-  const result = cache.get(keyOf(index));
-  const main = result?.lines[0];
-  const value = !main ? "…" : result.over === "메이트" ? "메이트" : text(main);
-  const white = main ? winChance(main.cp) : 50;
-  $("#score").textContent = value;
-  $("#leader").textContent = !main
-    ? "계산 중"
-    : Math.abs(main.cp) < 30
-      ? "균형"
-      : main.cp > 0
-        ? "백 우세"
-        : "흑 우세";
-  $("#gauge i").style.width = white + "%";
-  $("#gauge").ariaLabel = "백 예상 승률 " + Math.round(white) + "%";
-
-  // 최선 수순
-  $("#lines").replaceChildren();
-  $("#arrow").replaceChildren();
-  $("#depth").textContent = result?.depth
-    ? "깊이 " + result.depth + (focus.busy ? " · 계산 중" : "")
-    : "";
-  if (result?.over) $("#lines").append(element("p", "", data.result));
-  else if (!main) $("#lines").append(element("p", "", "계산 중…"));
-  else
-    for (const line of result.lines) {
-      const moves = sanLine(line);
-      const row = element("div", "pv");
-      const button = element("button", "", numbered(moves[0], true));
-      button.ariaLabel = moves[0].san + " 두기";
-      button.onclick = () => play(moves[0]);
-      row.append(
-        element("b", "", text(line)),
-        button,
-        element("span", "", moves.slice(1).map((m) => numbered(m)).join(" ")),
-      );
-      $("#lines").append(row);
-      if (line === main) arrow(moves[0]);
-    }
-  if (main && !result.over) {
-    const last = record.moves[index - 1];
-    const plan = findTactics(game.fen(), main.moves, { plies: 5, recapture: last?.captured && last.to })[0];
-    if (plan) $("#lines").append(tacticRow(plan, sanLine(main)[plan.ply].san));
-  }
-  const theory = [...(lookup(book, game.fen())?.moves || [])].sort((a, b) => b[1] - a[1]).slice(0, 4);
-  $("#theory").replaceChildren();
-  if (theory.length) $("#theory").append(element("small", "", "📖 이론수"));
-  for (const [lan] of theory) {
-    const m = new Chess(game.fen()).move(lan);
-    const button = element("button", "", m.san);
-    button.onclick = () => play(m);
-    $("#theory").append(button);
-  }
-  $("#opening").textContent = openingName();
-
-  // 이번 수
-  const move = record.moves[index - 1];
-  const grade = verdict(index);
-  $("#heading").textContent = move ? numbered(move, true) : "첫 수를 두어 보세요!";
-  if (grade) {
-    const chip = element("span", "chip " + grade.kind);
-    chip.append(badge(grade), grade.name);
-    $("#heading").append(chip);
-  }
-  $("#board .badge")?.remove();
-  if (isMarked(grade)) $(`#board [data-square=${move.to}]`).append(badge(grade));
-  const tactics = tacticRows(grade);
-  const notes = move ? data.notes.slice(0, tactics.length ? 2 : 3) : ["기물을 누르고 표시된 칸을 누르면 돼요. 화살표가 최선수예요."];
-  if (grade?.bad) {
-    const best = new Chess(move.before).move(grade.before.moves[0]);
-    notes.unshift(`${best.san}가 더 좋았어요 (${text(grade.before)} → ${value})`);
-  }
-  $("#notes").replaceChildren(...notes.map((n) => element("p", "", n)), ...tactics);
-
-  // 그래프와 기보 표시
-  const cells = $("#history").querySelectorAll("button");
-  const points = [];
-  let ready = 0;
-  for (let n = 0; n <= record.moves.length; n++) {
-    const entry = cache.get(keyOf(n));
-    const g = verdict(n),
-      m = record.moves[n - 1];
-    const cell = cells[n - 1];
-    if (cell) {
-      cell.querySelector(".badge")?.remove();
-      if (isMarked(g)) cell.children[0].after(badge(g));
-    }
-    if (!entry) {
-      points.push(null);
-      continue;
-    }
-    ready++;
-    const shown = entry.over || text(entry.lines[0]);
-    points.push({
-      cp: entry.lines[0].cp,
-      text: shown,
-      label: m ? numbered(m, true) + (g ? " · " + g.name : "") : "시작",
-      error: isError(g) ? g.kind : "",
-    });
-    if (cell) cell.lastChild.textContent = shown;
-  }
-  graph.update(points, index);
-  $("#progress").textContent =
-    ready <= record.moves.length ? `분석 중 ${ready}/${record.moves.length + 1}` : "누르면 그 수로 이동";
+const STATUS = {
+  connecting: "연결 중…",
+  waiting: "상대를 기다리는 중",
+  absent: "방을 찾는 중… 상대가 화면을 켜 두었는지 확인해 주세요",
+  open: "연결됨",
+  lost: "연결이 끊겨 다시 잇는 중…",
+  full: "이미 두 사람이 두고 있는 방이에요",
+  failed: "연결 기능을 내려받지 못했어요. 새로고침해 주세요",
+};
+function showStatus() {
+  const status = link?.status || "";
+  $("#status").textContent = room?.id ? STATUS[status] || "" : "한 기기에서 번갈아 두기";
+  $("#status").dataset.status = status;
+  $("#invite .state").textContent = STATUS[status] || "";
+  $(".joining p").textContent = STATUS[status] || "";
 }
 
-function arrow(move) {
-  const at = (s) => [s.charCodeAt(0) - 96.5, 8.5 - s[1]];
-  const [x1, y1] = at(move.from),
-    [x2, y2] = at(move.to);
-  const length = Math.hypot(x2 - x1, y2 - y1),
-    ux = (x2 - x1) / length,
-    uy = (y2 - y1) / length;
-  const bx = x2 - ux * 0.38,
-    by = y2 - uy * 0.38;
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  const w = 0.08,
-    h = 0.22;
-  path.setAttribute(
-    "d",
-    "M" +
-      [
-        [x1 - uy * w, y1 + ux * w], [bx - uy * w, by + ux * w], [bx - uy * h, by + ux * h],
-        [x2, y2],
-        [bx + uy * h, by - ux * h], [bx + uy * w, by - ux * w], [x1 + uy * w, y1 - ux * w],
-      ].map((p) => p.join(" ")).join("L") + "Z",
-  );
-  $("#arrow").replaceChildren(path);
+function clockText(ms) {
+  const tenths = Math.ceil(ms / 100);
+  if (tenths < 200) return (tenths / 10).toFixed(1);
+  const seconds = Math.ceil(ms / 1000);
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
 }
-
-function showCriteria() {
-  const scale = Math.max(150, ...data.rows.map((r) => Math.abs(r.cp)));
-  $("#static").textContent = score(data.raw);
-  $("#rows").replaceChildren(
-    ...data.rows.map((row) => {
-      const details = element("details");
-      const summary = element("summary");
-      const bar = element("i", "bar " + (row.cp < 0 ? "black" : "white"));
-      bar.style.width = (Math.abs(row.cp) / scale) * 50 + "%";
-      const track = element("span", "track");
-      track.append(bar);
-      summary.append(
-        element("span", "", row.name),
-        track,
-        element("b", "", score(row.cp)),
-      );
-      // 기물은 개수 차이로, 나머지는 영향이 큰 근거 세 개로 줄인다.
-      const top =
-        row === data.rows[0]
-          ? material(row)
-          : [...row.terms]
-              .sort((a, b) => Math.abs(b.cp) - Math.abs(a.cp))
-              .slice(0, 3)
-              .map((t) => `${t.side} ${t.square} ${t.why || t.piece} ${score(t.cp)}`);
-      details.append(summary, element("p", "", row.hint), element("p", "", top.join(" · ") || "해당 없음"));
-      details.open = opened.has(row.name);
-      details.ontoggle = () => (details.open ? opened.add(row.name) : opened.delete(row.name));
-      return details;
-    }),
-  );
+function showClocks() {
+  for (const color of "wb") {
+    const node = barOf(color).querySelector("time");
+    node.hidden = !match.clock;
+    if (!match.clock) continue;
+    const left = match.left(color);
+    node.textContent = clockText(left);
+    node.classList.toggle("low", left < 20000);
+  }
 }
+const barOf = (color) => $((color === "b") === board.flipped ? "#near" : "#far");
 
-function material(row) {
-  const count = {};
-  for (const t of row.terms) count[t.piece] = (count[t.piece] || 0) + Math.sign(t.cp);
-  const list = Object.entries(count)
-    .filter(([, n]) => n)
-    .map(([piece, n]) => `${n > 0 ? "백" : "흑"} ${piece} +${Math.abs(n)}`);
-  return list.length ? list : ["양쪽이 같습니다"];
-}
+function update() {
+  showStatus();
+  if (!match) return;
+  const mine = myColor();
+  // 잡은 기물과 점수 차
+  const taken = { w: [], b: [] };
+  for (const m of match.moves) if (m.captured) taken[m.color].push(m.captured);
+  const worth = { w: 0, b: 0 };
+  for (const p of match.chess.board().flat()) if (p) worth[p.color] += WORTH[p.type];
+  for (const color of "wb") {
+    const bar = barOf(color);
+    bar.classList.toggle("moving", !match.result && match.turn === color);
+    bar.querySelector("b").textContent = mine ? (color === mine ? "나" : "상대") : KOREAN[color];
+    bar.querySelector("img").src = pieceSrc(style.shape, style.material, color, "k");
+    const images = taken[color]
+      .sort((a, b) => WORTH[b] - WORTH[a])
+      .map((type) => {
+        const image = new Image();
+        image.alt = "";
+        image.src = pieceSrc(style.shape, style.material, rival(color), type);
+        return image;
+      });
+    const lead = worth[color] - worth[rival(color)];
+    bar.querySelector(".taken").replaceChildren(...images, lead > 0 ? "+" + lead : "");
+  }
+  showClocks();
+  $("#say").textContent = match.result
+    ? Object.values(resultText()).join(" · ")
+    : mine
+      ? match.turn === mine ? "내 차례예요" : "상대 차례예요"
+      : KOREAN[match.turn] + " 차례예요";
 
-// 한 줄에 번호, 백의 수, 흑의 수를 놓는다.
-function showHistory() {
-  const history = $("#history");
-  history.replaceChildren();
-  $("#sides").hidden = !record.moves.length;
-  if (!record.moves.length) history.append(element("p", "", "아직 둔 수가 없어요."));
-  let row;
-  record.moves.forEach((m, i) => {
-    if (m.color === "w" || !i) {
-      row = element("div", "turn");
-      row.append(element("span", "", m.before.split(" ")[5]));
-      if (m.color === "b") row.append(element("span", "", "…"));
-      history.append(row);
+  const list = $("#moves");
+  const nodes = [];
+  match.moves.forEach((m, i) => {
+    if (i % 2 === 0) {
+      const number = document.createElement("small");
+      number.textContent = i / 2 + 1 + ".";
+      nodes.push(number);
     }
-    const btn = element("button", i === index - 1 ? "active" : "");
-    if (i === index - 1) btn.ariaCurrent = "true";
-    btn.append(element("span", "", m.san), element("small", "", ""));
-    btn.onclick = () => go(i + 1);
-    row.append(btn);
+    const san = document.createElement("span");
+    san.textContent = m.san;
+    nodes.push(san);
   });
-  const active = history.querySelector(".active");
-  history.scrollTop = active ? active.offsetTop - history.clientHeight / 2 : 0;
+  list.replaceChildren(...nodes);
+  list.scrollTop = list.scrollHeight;
+  list.scrollLeft = list.scrollWidth;
+
+  const over = !!match.result;
+  $("#resign").hidden = over;
+  $("#offer").hidden = over || !room.id;
+  $("#offer").disabled = offers.myDraw || match.moves.length < 2;
+  $("#review").hidden = $("#again").hidden = !over;
 }
 
-function go(n) {
-  index = n;
-  selected = null;
-  targets = [];
-  game = replay(record, n);
-  const move = record.moves[n - 1];
-  data = explain(game, move, move && evaluate(new Chess(move.before)));
-  board();
-  $("#turn").textContent = data.result || (game.turn() === "w" ? "백" : "흑") + " 차례";
-  showCriteria();
-  $("#position").textContent = n + " / " + record.moves.length;
-  $("#first").disabled = $("#prev").disabled = !n;
-  $("#last").disabled = $("#next").disabled = n === record.moves.length;
-  showHistory();
-  analyze();
-  showEngine();
-}
-
-$("#first").onclick = () => go(0);
-$("#prev").onclick = () => go(index - 1);
-$("#next").onclick = () => go(index + 1);
-$("#last").onclick = () => go(record.moves.length);
-document.onkeydown = (e) => {
-  if (e.target.matches("textarea") || $("dialog[open]")) return;
-  if (e.key === "ArrowLeft" && index) go(index - 1);
-  if (e.key === "ArrowRight" && index < record.moves.length) go(index + 1);
-};
-$("#reset").onclick = () => {
-  if (record.moves.length && !confirm("기보를 지우고 새 판을 시작할까요?")) return;
-  record = { start: new Chess().fen(), moves: [] };
-  go(0);
-};
-const dialog = $("#pgn");
-$("#load").onclick = () => dialog.showModal();
-$("#cancel").onclick = () => dialog.close();
-$("#import").onclick = () => {
-  try {
-    record = parse($("textarea").value);
-  } catch {
-    $("#error").textContent = "PGN에서 유효한 경기를 읽지 못했습니다.";
+// 시계를 그리고 시간 초과를 판정한다.
+setInterval(() => {
+  if (view !== "game" && !link) return;
+  if (!match?.running) return;
+  if (view === "game") showClocks();
+  const color = match.turn;
+  if (match.left(color)) {
+    match.expired = 0;
     return;
   }
-  $("#error").textContent = "";
-  dialog.close();
-  go(record.moves.length);
+  // 내 시계는 내가 바로 알리고, 상대 시계는 통보가 없을 때만 대신 끝낸다.
+  match.expired ||= Date.now();
+  if (room.id && color !== myColor() && Date.now() - match.expired < GRACE) return;
+  match.timeout(color);
+  sync();
+  update();
+  conclude();
+}, 100);
+
+/* ---- 방 ---- */
+
+const address = () => location.href.split("#")[0] + "#room=" + room.id;
+function connect() {
+  link?.close();
+  link = new Link({
+    room: room.id,
+    host: room.host,
+    token: room.token,
+    onMessage: receive,
+    onStatus: (status) => {
+      if (status === "open" && room.host) {
+        if (!match) begin(new Match({ control: room.control, white: room.white }));
+        sync();
+      } else if (status === "open" && match) sync();
+      $("#retry").hidden = status !== "full";
+      update();
+    },
+  });
+  showStatus();
+}
+function createRoom(control, color) {
+  const white = color === "random" ? (Math.random() < 0.5 ? "host" : "guest") : color === "w" ? "host" : "guest";
+  room = { id: randomId(), host: true, control, white };
+  match = null;
+  shown = null;
+  history.replaceState(null, "", address());
+  save();
+  connect();
+  openInvite();
+}
+function openInvite() {
+  $("#invite input").value = address();
+  $("#share").hidden = !navigator.share;
+  $("#invite").showModal();
+}
+function leave() {
+  if (room?.id) {
+    if (match && !match.result && !confirm("대국을 나가면 기권으로 끝나요. 나갈까요?")) return false;
+    if (match && !match.result) {
+      match.finish(rival(myColor()), "resign");
+      link.send({ type: "state", ...match.pack() });
+    }
+  } else if (match && !match.result && match.moves.length && !confirm("이 대국을 그만둘까요?")) return false;
+  link?.close();
+  link = room = match = shown = null;
+  sessionStorage.removeItem(SESSION);
+  history.replaceState(null, "", location.pathname + location.search);
+  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  $("#toast").hidden = true;
+  show("lobby");
+  return true;
+}
+
+// 주소에 방이 있으면 이어서 두거나 상대의 방에 들어간다.
+function start() {
+  const id = /^#room=([a-z0-9]{6,20})$/.exec(location.hash)?.[1];
+  if (!id) return show("lobby");
+  let saved;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(SESSION));
+  } catch {
+    saved = null;
+  }
+  if (saved?.room?.id === id) {
+    room = saved.room;
+    shown = saved.ended ?? null;
+    if (saved.match) {
+      saved.match.spent += Math.max(0, Date.now() - saved.at);
+      begin(Match.unpack(saved.match));
+    }
+  } else {
+    room = { id, host: false, token: randomId() };
+    save();
+  }
+  if (!match) show(room.host ? "lobby" : "joining");
+  connect();
+  if (!match && room.host) openInvite();
+}
+addEventListener("hashchange", () => location.reload());
+
+/* ---- 분석 ---- */
+
+async function analyze(moves) {
+  $("#result").close();
+  try {
+    analysis ??= await import("./analysis.js");
+  } catch {
+    return toast("분석 기능을 내려받지 못했어요. 새로고침해 주세요.");
+  }
+  show("analysis");
+  analysis.open(moves && { start: new Chess().fen(), moves }, myColor() === "b");
+}
+
+/* ---- 단추 ---- */
+
+const choice = (name) => $(`input[name=${name}]:checked`).value;
+function control() {
+  const [minutes, increment] = choice("time").split("+").map(Number);
+  return minutes ? { time: minutes * 60000, increment: increment * 1000 } : null;
+}
+$("#create").onclick = () => createRoom(control(), choice("color"));
+$("#local").onclick = () => {
+  room = { host: true };
+  shown = null;
+  begin(new Match({ control: control() }));
 };
-go(0);
-setTimeout(() => {
-  book = buildBook();
-  showEngine();
-});
+$("#study").onclick = () => analyze(null);
+$("#style").onclick = openStudio;
+$("#home").onclick = () => {
+  if (view === "analysis" && match) show("game"), update();
+  else leave();
+};
+$("#copy").onclick = async () => {
+  const input = $("#invite input");
+  try {
+    await navigator.clipboard.writeText(input.value);
+    toast("링크를 복사했어요.");
+  } catch {
+    input.select();
+    toast("링크를 길게 눌러 복사해 주세요.");
+  }
+};
+$("#share").onclick = () =>
+  navigator.share({ title: "Chesstrial 대국 초대", text: "체스 한 판 둬요!", url: address() }).catch(() => {});
+$("#invite .close").onclick = leave;
+$("#invite").oncancel = (e) => {
+  e.preventDefault();
+  leave();
+};
+$("#retry").onclick = () => location.reload();
+$("#giveup").onclick = leave;
+$("#turnover").onclick = () => {
+  board.flip();
+  update();
+};
+$("#resign").onclick = () => {
+  if (confirm(room.id ? "기권할까요?" : KOREAN[match.turn] + "이 기권할까요?")) end(rival(myColor() || match.turn), "resign");
+};
+$("#offer").onclick = () => {
+  if (link.status !== "open") return toast("상대와 연결이 끊겨 있어요.");
+  offers.myDraw = true;
+  link.send({ type: "draw" });
+  toast("무승부를 제안했어요.");
+  update();
+};
+for (const id of ["#review", "#result .analyze"]) $(id).onclick = () => analyze(match.moves);
+for (const id of ["#again", "#result .again"])
+  $(id).onclick = () => {
+    $("#result").close();
+    askRematch();
+  };
+$("#result .close").onclick = () => $("#result").close();
+onStyle(update);
+
+start();
