@@ -4,7 +4,7 @@ app.js가 화면을 전환하고 대국을 진행합니다. 분석에 필요한 
 
 ### src/app.js
 
-첫 화면, 대국, 결과 창을 다룬다. room은 방, match는 현재 판이다. 상태가 바뀌면 sync가 전체 상태를 보내고 sessionStorage에 저장하며, update가 화면을 다시 그린다.
+첫 화면, 대국, 결과 창을 다룬다. room은 방과 상대, match는 현재 판이다. 상태가 바뀌면 sync가 전체 상태를 보내고 sessionStorage에 저장하며, update가 화면을 다시 그린다.
 
 ### src/match.js
 
@@ -52,7 +52,11 @@ negamax 탐색이다. 점수는 내부에서 둘 차례인 쪽 기준이고 결�
 
 ### src/engine.js, src/worker.js
 
-탐색을 Worker에서 실행한다. 새 요청이 오면 진행 중인 Worker를 종료한다. 반복 판정을 위해 시작 FEN과 진행 전체를 전달한다.
+MODELS에 등록한 엔진을 분석과 대국에서 고를 수 있다. choose는 대국에서 둘 수 하나를 고른다. 탐색을 Worker에서 실행한다. 새 요청이 오면 진행 중인 Worker를 종료한다. 반복 판정을 위해 시작 FEN과 진행 전체를 전달한다.
+
+### src/dolus/
+
+tools/dolus/build.sh가 만든 결과물(dolus.js, dolus.wasm)과 망 파일이므로 직접 고치지 않는다. worker.js만 손으로 쓴 연결 코드다. 엔진이나 망을 바꾸면 engine.test.js의 기대값을 원본 엔진으로 다시 구한다.
 
 ### src/explain.js
 

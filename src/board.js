@@ -232,7 +232,7 @@ export class Board {
       const name = effect === "blast" ? "fly" : effect;
       if (!this.mute) sound(name);
       this.effects.add(EFFECTS[name](man.node, x + 0.5, y + 0.5, dx, dy));
-      await wait(900);
+      await wait(effect === "sand" ? 1500 : 900);
     });
     await Promise.all(run);
     return this.round === round;

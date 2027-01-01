@@ -55,6 +55,7 @@ const SOUNDS = {
   fly: () => (tone(160, 50, 0.16, 0.6), hiss("bandpass", 500, 2600, 0.45, 0.5)),
   slash: () => (hiss("bandpass", 5200, 1400, 0.16, 0.7), tone(2600, 1900, 0.3, 0.07, 0.03, "triangle")),
   burn: () => (hiss("lowpass", 900, 250, 0.8, 0.7), hiss("highpass", 3500, 2500, 0.5, 0.08)),
+  sand: () => (hiss("bandpass", 2600, 5200, 1.1, 0.28), hiss("highpass", 5200, 3600, 0.8, 0.1, 0.15)),
   topple: () => (tone(210, 80, 0.1, 0.35), hiss("lowpass", 1400, 300, 0.1, 0.35)),
   mate: () => (tone(75, 32, 1.1, 0.8), hiss("lowpass", 500, 60, 0.9, 0.6)),
   start: () => (tone(440, 440, 0.14, 0.12), tone(660, 660, 0.25, 0.12, 0.12)),

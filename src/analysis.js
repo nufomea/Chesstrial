@@ -2,7 +2,7 @@ import { Chess } from "chess.js";
 import { parse, replay } from "./record.js";
 import { evaluate, score } from "./evaluate.js";
 import { explain, judge, winChance } from "./explain.js";
-import { Engine } from "./engine.js";
+import { Engine, MODELS } from "./engine.js";
 import { buildBook, lookup } from "./openings.js";
 import { Position, uci } from "./position.js";
 import { findTactics, MEANING } from "./tactics.js";
@@ -17,9 +17,11 @@ const LINE_LENGTH = 8;
 let record = { start: new Chess().fen(), moves: [] };
 let index = 0;
 let game, data;
-const focus = new Engine(), // 보고 있는 국면
-  review = new Engine(); // 나머지 국면
-const cache = new Map(); // 진행 → 엔진 분석
+let model, // 분석에 쓰는 엔진
+  focus, // 보고 있는 국면을 읽는다.
+  review, // 나머지 국면을 읽는다.
+  cache; // 진행 → 분석
+const caches = Object.fromEntries(Object.keys(MODELS).map((name) => [name, new Map()]));
 const opened = new Set(); // 펼쳐 둔 평가 기준
 let book; // 국면 → 오프닝. 이름과 등급 표시에만 쓰며 첫 화면을 그린 뒤 만든다.
 const board = new Board($("#board"), {
@@ -77,6 +79,8 @@ function finished(g) {
 // 계산 중에는 더 깊은 기존 결과를 지키고, 세 수순 계산이 끝나면 항상 교체한다.
 function store(key, result) {
   const old = cache.get(key);
+  // 불러오지 못한 것을 기록해 되풀이해서 시도하지 않는다.
+  if (result.failed) return cache.set(key, result);
   if (!result.lines.length || (!result.complete && old?.depth > result.depth)) return;
   cache.set(key, result);
 }
@@ -140,7 +144,9 @@ function factsOf(n) {
 const captureSquare = (n) => (record.moves[n - 2]?.captured ? record.moves[n - 2].to : undefined);
 
 function verdict(n) {
-  const before = cache.get(keyOf(n - 1))?.lines,
+  if (!model.explains) return null;
+  const lines = cache.get(keyOf(n - 1))?.lines;
+  const before = lines?.length ? lines : null,
     after = cache.get(keyOf(n))?.lines[0];
   const move = record.moves[n - 1];
   if (!move) return null;
@@ -189,11 +195,11 @@ function sanLine(line) {
 function showEngine() {
   const result = cache.get(keyOf(index));
   const main = result?.lines[0];
-  const value = !main ? "…" : result.over === "메이트" ? "메이트" : text(main);
-  const white = main ? winChance(main.cp) : 50;
+  const value = !main ? (result?.failed ? "오류" : "…") : result.over === "메이트" ? "메이트" : text(main);
+  const white = main ? winChance(main.cp * model.scale) : 50;
   $("#score").textContent = value;
   $("#leader").textContent = !main
-    ? "계산 중"
+    ? result?.failed ? "엔진을 불러오지 못했어요" : "계산 중"
     : Math.abs(main.cp) < 30
       ? "균형"
       : main.cp > 0
@@ -202,7 +208,16 @@ function showEngine() {
   $("#gauge i").style.width = white + "%";
   $("#gauge").ariaLabel = "백 예상 승률 " + Math.round(white) + "%";
 
-  // 최선 수순
+  $("#reached").textContent = !model.explains && result?.depth ? "깊이 " + result.depth : "";
+
+  // 평가치만 내는 엔진은 해석 부분을 건너뛴다.
+  if (model.explains) showLines(result, main);
+  showMove(value);
+  showPoints();
+}
+
+// 최선 수순과 이론수
+function showLines(result, main) {
   $("#lines").replaceChildren();
   $("#arrow").replaceChildren();
   $("#depth").textContent = result?.depth
@@ -241,7 +256,10 @@ function showEngine() {
   }
   $("#opening").textContent = openingName();
 
-  // 이번 수
+}
+
+// 이번 수의 등급과 이유
+function showMove(value) {
   const move = record.moves[index - 1];
   const grade = verdict(index);
   $("#heading").textContent = move ? numbered(move, true) : "첫 수를 두어 보세요!";
@@ -259,7 +277,10 @@ function showEngine() {
   }
   $("#notes").replaceChildren(...notes.map((n) => element("p", "", n)), ...tactics);
 
-  // 그래프와 기보 표시
+}
+
+// 그래프와 기보 표시
+function showPoints() {
   const cells = $("#history").querySelectorAll("button");
   const points = [];
   let ready = 0;
@@ -272,8 +293,9 @@ function showEngine() {
       cell.querySelector(".badge")?.remove();
       if (isMarked(g)) cell.children[0].after(badge(g));
     }
-    if (!entry) {
+    if (!entry?.lines.length) {
       points.push(null);
+      ready += entry ? 1 : 0;
       continue;
     }
     ready++;
@@ -428,6 +450,26 @@ $("#import").onclick = () => {
   dialog.close();
   go(record.moves.length);
 };
+// 엔진을 바꾼다. 분석 결과는 엔진마다 따로 남는다.
+function use(name) {
+  focus?.close();
+  review?.close();
+  model = MODELS[name];
+  focus = new Engine(name);
+  review = new Engine(name);
+  cache = caches[name];
+  for (const [key, entry] of cache) if (entry.failed) cache.delete(key);
+  $("main[data-view=analysis]").classList.toggle("plain", !model.explains);
+}
+$("#model").append(...Object.entries(MODELS).map(([name, { name: label }]) => new Option(label, name)));
+$("#model").onchange = () => {
+  use($("#model").value);
+  board.mark();
+  analyze();
+  showEngine();
+};
+use("chesstrial");
+
 function flip(flipped) {
   board.flip(flipped);
   $("#arrow").classList.toggle("flipped", flipped);

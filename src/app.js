@@ -2,6 +2,7 @@ import "@fontsource-variable/noto-sans-kr";
 import { Chess } from "chess.js";
 import { Board } from "./board.js";
 import { Demo } from "./demo.js";
+import { Engine, MODELS } from "./engine.js";
 import { Link, randomId } from "./net.js";
 import { Match } from "./match.js";
 import { pieceSrc } from "./pieces.js";
@@ -16,8 +17,9 @@ const WORTH = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 const KOREAN = { w: "백", b: "흑" };
 const rival = (color) => (color === "w" ? "b" : "w");
 
-let room = null; // { id, host, token, control, white }  같은 기기 대국이면 id가 없다.
+let room = null; // 링크 대국 { id, host, token, control, white } · 엔진 대국 { host, bot } · 한 기기 대국 { host }
 let link = null;
+let engine = null; // 대국 상대 엔진
 let match = null;
 let shown = null; // 결과 창을 이미 띄운 판
 let offers = {}; // 무승부와 재대국 제안: { myDraw, theirDraw, myRematch, theirRematch }
@@ -27,7 +29,7 @@ const board = new Board($("#playboard"), {
   drag: true,
   movesFrom: (square) => {
     if (!match || match.result || view !== "game") return [];
-    if (room.id && match.turn !== myColor()) return [];
+    if (myColor() && match.turn !== myColor()) return [];
     return match.chess.moves({ square, verbose: true });
   },
   onMove: (move, from) => {
@@ -36,13 +38,14 @@ const board = new Board($("#playboard"), {
     sync();
     board.play(match.chess, played, { from }).then(conclude);
     update();
+    think();
   },
 });
 const demo = new Demo($("#demo"));
 
-// 내 색. 같은 기기 대국이면 없다.
+// 내 색. 한 기기에서 둘이 두면 없다.
 function myColor() {
-  if (!room?.id || !match) return null;
+  if (!(room?.id || room?.bot) || !match) return null;
   return (match.white === "host") === room.host ? "w" : "b";
 }
 
@@ -101,6 +104,30 @@ function begin(next) {
   update();
   if (!match.moves.length) sound("start");
   conclude();
+  think();
+}
+
+// 엔진 차례이면 수를 골라 둔다.
+async function think() {
+  const now = match;
+  if (!room.bot || now.result || now.turn === myColor()) return;
+  const { time, depth, margin } = room.bot;
+  // 시계가 있으면 남은 시간의 일부만 쓴다.
+  const budget = now.clock ? Math.min(time, Math.max(50, now.left(now.turn) / 25)) : time;
+  const pause = new Promise((resolve) => setTimeout(resolve, 600)); // 앞 수의 효과가 보일 틈
+  try {
+    const moves = now.moves.map((m) => m.lan);
+    const lan = await engine.choose(new Chess().fen(), moves, { time: Math.round(budget), depth, margin });
+    await pause;
+    if (match !== now || now.result || now.moves.length !== moves.length) return;
+    const played = now.play(lan);
+    board.play(now.chess, played).then(conclude);
+    update();
+  } catch (error) {
+    if (match !== now) return;
+    console.warn(error);
+    toast("엔진을 불러오지 못했어요.", [["다시 시도", think]]);
+  }
 }
 function rematch() {
   const white = match.white === "host" ? "guest" : "host";
@@ -168,6 +195,7 @@ function receiveState(data) {
 
 function end(winner, reason) {
   if (match.result) return;
+  engine?.stop();
   match.finish(winner, reason);
   sync();
   update();
@@ -227,11 +255,16 @@ const STATUS = {
 };
 function showStatus() {
   const status = link?.status || "";
-  $("#status").textContent = room?.id ? STATUS[status] || "" : "한 기기에서 번갈아 두기";
+  $("#status").textContent = room?.id ? STATUS[status] || "" : room?.bot ? limits(room.bot) : "한 기기에서 번갈아 두기";
   $("#status").dataset.status = status;
   $("#invite .state").textContent = STATUS[status] || "";
   $(".joining p").textContent = STATUS[status] || "";
 }
+
+const limits = ({ time, depth, margin }) =>
+  [`${time / 1000}초`, depth ? `깊이 ${depth}수` : "깊이 제한 없음", margin && (margin > 100 ? "빈틈 많이" : "빈틈 조금")]
+    .filter(Boolean)
+    .join(" · ");
 
 function clockText(ms) {
   const tenths = Math.ceil(ms / 100);
@@ -263,7 +296,7 @@ function update() {
   for (const color of "wb") {
     const bar = barOf(color);
     bar.classList.toggle("moving", !match.result && match.turn === color);
-    bar.querySelector("b").textContent = mine ? (color === mine ? "나" : "상대") : KOREAN[color];
+    bar.querySelector("b").textContent = mine ? (color === mine ? "나" : room.bot ? MODELS[room.bot.model].name : "상대") : KOREAN[color];
     bar.querySelector("img").src = pieceSrc(style.shape, style.material, color, "k");
     const images = taken[color]
       .sort((a, b) => WORTH[b] - WORTH[a])
@@ -280,7 +313,7 @@ function update() {
   $("#say").textContent = match.result
     ? Object.values(resultText()).join(" · ")
     : mine
-      ? match.turn === mine ? "내 차례예요" : "상대 차례예요"
+      ? match.turn === mine ? "내 차례예요" : room.bot ? "엔진이 생각하는 중…" : "상대 차례예요"
       : KOREAN[match.turn] + " 차례예요";
 
   const list = $("#moves");
@@ -319,6 +352,7 @@ setInterval(() => {
   // 내 시계는 내가 바로 알리고, 상대 시계는 통보가 없을 때만 대신 끝낸다.
   match.expired ||= Date.now();
   if (room.id && color !== myColor() && Date.now() - match.expired < GRACE) return;
+  engine?.stop();
   match.timeout(color);
   sync();
   update();
@@ -346,8 +380,7 @@ function connect() {
   });
   showStatus();
 }
-function createRoom(control, color) {
-  const white = color === "random" ? (Math.random() < 0.5 ? "host" : "guest") : color === "w" ? "host" : "guest";
+function createRoom(control, white) {
   room = { id: randomId(), host: true, control, white };
   match = null;
   shown = null;
@@ -370,7 +403,8 @@ function leave() {
     }
   } else if (match && !match.result && match.moves.length && !confirm("이 대국을 그만둘까요?")) return false;
   link?.close();
-  link = room = match = shown = null;
+  engine?.close();
+  link = engine = room = match = shown = null;
   sessionStorage.removeItem(SESSION);
   history.replaceState(null, "", location.pathname + location.search);
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
@@ -426,7 +460,31 @@ function control() {
   const [minutes, increment] = choice("time").split("+").map(Number);
   return minutes ? { time: minutes * 60000, increment: increment * 1000 } : null;
 }
-$("#create").onclick = () => createRoom(control(), choice("color"));
+// 백을 잡을 쪽. 방을 만든 사람이나 엔진과 두는 사람이 host다.
+function white() {
+  const color = choice("color");
+  return (color === "random" ? Math.random() < 0.5 : color === "w") ? "host" : "guest";
+}
+$("#create").onclick = () => createRoom(control(), white());
+for (const [name, { name: label }] of Object.entries(MODELS)) {
+  const input = Object.assign(document.createElement("input"), { type: "radio", name: "rival", value: name });
+  input.defaultChecked = name === "chesstrial";
+  const text = document.createElement("span");
+  text.textContent = label;
+  const node = document.createElement("label");
+  node.append(input, text);
+  $("#bot fieldset").append(node);
+}
+$("#versus").onclick = () => $("#bot").showModal();
+$("#bot .close").onclick = () => $("#bot").close();
+$("#fight").onclick = () => {
+  $("#bot").close();
+  const [time, depth, margin] = ["think", "depth", "margin"].map((name) => +choice(name));
+  room = { host: true, bot: { model: choice("rival"), time, depth, margin } };
+  engine = new Engine(room.bot.model);
+  shown = null;
+  begin(new Match({ control: control(), white: white() }));
+};
 $("#local").onclick = () => {
   room = { host: true };
   shown = null;
@@ -462,7 +520,7 @@ $("#turnover").onclick = () => {
   update();
 };
 $("#resign").onclick = () => {
-  if (confirm(room.id ? "기권할까요?" : KOREAN[match.turn] + "이 기권할까요?")) end(rival(myColor() || match.turn), "resign");
+  if (confirm(myColor() ? "기권할까요?" : KOREAN[match.turn] + "이 기권할까요?")) end(rival(myColor() || match.turn), "resign");
 };
 $("#offer").onclick = () => {
   if (link.status !== "open") return toast("상대와 연결이 끊겨 있어요.");

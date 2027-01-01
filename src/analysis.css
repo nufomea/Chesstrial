@@ -394,3 +394,27 @@ details p {
     padding: 16px;
   }
 }
+/* 평가치만 내는 엔진을 고르면 해석에 해당하는 부분을 숨긴다. */
+.analysis.plain .explained,
+.analysis.plain #arrow,
+.analysis.plain #opening {
+  display: none;
+}
+.model {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  font-size: 14px;
+  font-weight: 600;
+}
+select {
+  flex: 1;
+  min-height: 42px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--raised);
+  color: inherit;
+  font: inherit;
+}

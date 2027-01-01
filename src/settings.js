@@ -13,6 +13,7 @@ export const captureNames = {
   fly: "날려버리기",
   slash: "두 동강",
   burn: "불태우기",
+  sand: "모래로 흩날리기",
   none: "없음",
 };
 export const mateNames = {
@@ -20,6 +21,7 @@ export const mateNames = {
   shatter: "모두 부서지기",
   blast: "폭풍에 날아가기",
   burn: "재가 되기",
+  sand: "모래로 사라지기",
   none: "없음",
 };
 // 한 번에 고르는 보드와 기물 조합

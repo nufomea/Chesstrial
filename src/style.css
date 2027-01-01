@@ -52,7 +52,9 @@ p {
   margin: 0;
 }
 h1 {
-  font-size: clamp(30px, 5vw, 50px);
+  font-size: clamp(27px, 3.3vw, 37px);
+  word-break: keep-all;
+  text-wrap: balance;
   font-weight: 900;
   line-height: 1.2;
   letter-spacing: -0.02em;
@@ -136,9 +138,8 @@ button:disabled {
   padding: 3vh 16px;
   overflow: clip;
 }
-.lobby section > p {
-  font-size: 17px;
-  margin: 14px 0 26px;
+.lobby h1 {
+  margin-bottom: 28px;
 }
 fieldset {
   margin: 0 0 18px;
@@ -157,6 +158,9 @@ legend {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.pick label {
+  position: relative;
 }
 .pick input {
   position: absolute;
@@ -432,6 +436,18 @@ textarea {
   white-space: nowrap;
 }
 
+#bot {
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+}
+#bot h2 {
+  margin-bottom: 16px;
+}
+#bot p {
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+
 /* 꾸미기 */
 #studio {
   width: min(860px, calc(100vw - 24px));
@@ -506,8 +522,8 @@ textarea {
     gap: 24px;
     padding: 8px 16px 24px;
   }
-  .lobby section > p {
-    margin: 8px 0 18px;
+  .lobby h1 {
+    margin-bottom: 20px;
   }
   .game {
     display: block;

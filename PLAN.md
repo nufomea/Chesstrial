@@ -1,6 +1,6 @@
 # 구현 인수인계
 
-링크 대국, 효과와 꾸미기, 정적 평가 아홉 항목, negamax 엔진, 상위 수순, 평가 그래프, 오프닝 표, 전술 설명, Pages 배포까지 구현했다. 자체 서버는 없으며 링크 대국은 PeerJS 공개 서버로 상대를 찾는다. 시작 전에 README.md와 수정 대상 폴더의 README를 읽고 npm ci, npm test, npm run build로 기준선을 확인한다.
+링크 대국, 엔진 대국, Dolus 3 평가, 효과와 꾸미기, 정적 평가 아홉 항목, negamax 엔진, 상위 수순, 평가 그래프, 오프닝 표, 전술 설명, Pages 배포까지 구현했다. 자체 서버는 없으며 링크 대국은 PeerJS 공개 서버로 상대를 찾는다. 시작 전에 README.md와 수정 대상 폴더의 README를 읽고 npm ci, npm test, npm run build로 기준선을 확인한다.
 
 ## 이전 계획에서 바뀐 점
 

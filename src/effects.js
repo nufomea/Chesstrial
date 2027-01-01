@@ -41,6 +41,11 @@ export class Effects {
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         p.angle = (p.angle || 0) + (p.spin || 0) * dt;
+        if (p.wind) {
+          // 바람은 점점 세지고, 알갱이마다 다르게 일렁인다.
+          p.vx += p.wind * dt;
+          p.vy += Math.sin(p.age * 7 + p.phase) * 5 * dt;
+        }
       }
       const t = Math.max(0, p.age / p.life);
       const size = (p.size ?? 1) * (1 + (p.grow || 0) * t);
@@ -50,7 +55,13 @@ export class Effects {
       c.setTransform(cos, sin, -sin, cos, (p.x + 8 * MARGIN) * unit, (p.y + 8 * MARGIN) * unit);
       c.globalAlpha = (p.alpha ?? 1) * Math.min(1, (1 - t) / (p.fade ?? 0.4));
       c.globalCompositeOperation = p.glow ? "lighter" : "source-over";
-      if (p.image) c.drawImage(p.image, p.left ?? -0.5, p.top ?? -0.5, p.width ?? 1, p.height ?? 1);
+      if (p.tile && p.age <= 0) c.drawImage(p.image, ...p.tile, -0.52, -0.52, 1.04, 1.04);
+      else if (p.tile) {
+        // 떨어져 나온 조각은 모래 알갱이로 줄어든다.
+        const grain = Math.max(0.55, 1 - p.age * 3);
+        c.fillStyle = p.color;
+        c.fillRect(-grain / 2, -grain / 2, grain, grain);
+      } else if (p.image) c.drawImage(p.image, p.left ?? -0.5, p.top ?? -0.5, p.width ?? 1, p.height ?? 1);
       else if (p.ring) {
         c.strokeStyle = p.color;
         c.lineWidth = 0.09 * (1 - t);
@@ -124,6 +135,37 @@ function pieceShards(image, n) {
   if (pieces.size > 60) pieces.clear();
   pieces.set(key, visible);
   return visible;
+}
+
+// 기물을 작은 네모 타일로 나누고, 타일마다 원래 색에 모래색을 섞은 알갱이 색을 구한다.
+const sands = new Map();
+function grains(image, n) {
+  const key = n + image.src;
+  if (sands.has(key)) return sands.get(key);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = SPRITE;
+  const c = canvas.getContext("2d", { willReadFrequently: true });
+  c.drawImage(image, 0, 0, SPRITE, SPRITE);
+  const { data } = c.getImageData(0, 0, SPRITE, SPRITE);
+  const size = SPRITE / n;
+  const list = [];
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const k = 4 * (Math.floor((j + 0.5) * size) * SPRITE + Math.floor((i + 0.5) * size));
+      if (data[k + 3] < 60) continue;
+      const mix = (v, sand) => Math.round(v * 0.6 + sand * 0.4);
+      list.push({
+        image: canvas,
+        tile: [i * size, j * size, size, size],
+        color: `rgb(${mix(data[k], 226)} ${mix(data[k + 1], 190)} ${mix(data[k + 2], 128)})`,
+        dx: (i + 0.5) / n - 0.5,
+        dy: (j + 0.5) / n - 0.5,
+        size: 1 / n,
+      });
+    }
+  if (sands.size > 60) sands.clear();
+  sands.set(key, list);
+  return list;
 }
 
 /* ---- 효과 ---- */
@@ -231,6 +273,25 @@ export const EFFECTS = {
         });
     }
     return list;
+  },
+
+  // 바람을 맞는 쪽부터 깎여 나가며 흩날린다.
+  sand(image, x, y, dx) {
+    const side = dx < 0 ? -1 : 1;
+    return grains(image, 20).map((g) => ({
+      ...g,
+      x: x + g.dx,
+      y: y + g.dy,
+      hold: true,
+      delay: (0.5 + g.dx * side) * 0.45 + (0.5 + g.dy) * 0.35 + random(0, 0.14),
+      vx: side * random(0.2, 0.9),
+      vy: random(-0.9, 0.1),
+      wind: side * random(1.5, 5),
+      phase: random(0, 7),
+      spin: random(-6, 6),
+      life: random(0.9, 1.7),
+      fade: 0.45,
+    }));
   },
 };
 const dust = (x, y, dx, dy) => ({
