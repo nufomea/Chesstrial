@@ -31,9 +31,26 @@ npm start
 
 ## 수정 안내
 
-- [화면 구조](index.html.README.md) → [입력과 화면 갱신](src/app.js.README.md) → [스타일](src/style.css.README.md)
-- [기보와 재생](src/record.js.README.md) → [점수](src/evaluate.js.README.md) → [수 해설](src/explain.js.README.md)
-- [검증](engine.test.js.README.md) · [실행 설정](package.json.README.md) · [버전 고정](package-lock.json.README.md) · [제외 파일](.gitignore.README.md)
-- [구현 계획과 완료 조건](PLAN.md)
+[소스 구조와 모듈별 수정 안내](src/README.md) · [다음 구현 단계와 완료 조건](PLAN.md)
 
-수정 시 같은 경로의 파일명.README.md와 관련 테스트를 함께 갱신하세요. npm test로 회귀를 확인하고 npm run build로 dist를 생성합니다.
+기능을 변경하면 관련 테스트와 해당 폴더 README의 설명을 함께 갱신하세요. `npm test`로 회귀를 확인하고 `npm run build`로 배포용 dist를 생성합니다.
+
+### .gitignore
+
+재생성 가능한 node_modules와 dist를 커밋에서 제외한다. 신규 빌드 도구의 출력 경로가 바뀌면 갱신한다.
+
+### engine.test.js
+
+Node 내장 테스트로 평가 부호, 특수 수, 종국, 입력 오류를 검증한다. node engine.test.js로 개별 결과를 본다. 새 규칙은 최소 재현 PGN과 기대 근거를 함께 추가한다.
+
+### index.html
+
+보드·평가·해설·기보 영역과 PGN 대화상자의 뼈대다. 요소 ID는 app.js의 선택자와 함께 변경한다. 한국어 접근성 이름을 유지한다.
+
+### package-lock.json
+
+npm ci가 동일한 의존성 그래프를 복원하도록 버전을 고정한다. npm install로 갱신하고 package.json과 함께 검토한다.
+
+### package.json
+
+npm start는 Vite 개발 서버, build는 정적 배포본 생성, test는 Node 테스트 실행을 담당한다. chess.js가 규칙을 담당하고 Noto Sans KR을 로컬에서 제공한다.
