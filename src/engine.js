@@ -1,5 +1,5 @@
 // scale: 승률로 바꾸기 전에 평가치에 곱하는 값. 기본 엔진의 점수는 일반적인 cp의 약 0.75배다.
-// explains: 수순과 해석을 보여 줄 수 있는지
+// explains: 전술과 평가 기준 같은 해석을 보여 줄 수 있는지
 export const MODELS = {
   chesstrial: {
     name: "Chesstrial 기본",

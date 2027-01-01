@@ -15,14 +15,16 @@ function make(tag, attributes, parent) {
 // 수순별 평가 그래프. points[i]는 i번째 반수 뒤의 { cp, text, label, error } 또는 분석 전이면 null.
 export class Graph {
   constructor(svg, tip, onSelect) {
-    Object.assign(this, { svg, tip, points: [null], index: 0 });
+    Object.assign(this, { svg, tip, points: [null], base: [], index: 0 });
     svg.onpointermove = (e) => this.hover(this.nearest(e));
     svg.onpointerleave = () => this.hover(-1);
     svg.onclick = (e) => onSelect(this.nearest(e));
     new ResizeObserver(() => this.draw()).observe(svg.parentElement);
   }
-  update(points, index) {
+  // base는 만약의 수순을 볼 때 견줄 본 수순의 점이다.
+  update(points, index, base = []) {
     this.points = points;
+    this.base = base;
     this.index = index;
     this.draw();
   }
@@ -31,11 +33,14 @@ export class Graph {
       (e.clientX - this.svg.getBoundingClientRect().left - PAD.left) /
       (this.width - PAD.left - PAD.right);
     const last = this.points.length - 1;
-    return Math.max(0, Math.min(last, Math.round(ratio * last)));
+    return Math.max(0, Math.min(last, Math.round(ratio * this.span)));
+  }
+  get span() {
+    return Math.max(1, this.points.length - 1, this.base.length - 1);
   }
   x(i) {
     const span = this.width - PAD.left - PAD.right;
-    return PAD.left + (span * i) / Math.max(1, this.points.length - 1);
+    return PAD.left + (span * i) / this.span;
   }
   y(cp) {
     const v = Math.max(-LIMIT, Math.min(LIMIT, cp));
@@ -76,6 +81,8 @@ export class Graph {
       else runs.push([i]);
     });
     const zero = this.y(0);
+    const base = this.base.flatMap((p, i) => (p ? [[this.x(i), this.y(p.cp)].join(" ")] : []));
+    if (base.length > 1) make("path", { d: "M" + base.join("L"), class: "base" }, svg);
     for (const run of runs) {
       const at = run.map((i) => [this.x(i), this.y(points[i].cp)]);
       for (const [side, name] of [[-1, "white"], [1, "black"]]) {

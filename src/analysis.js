@@ -5,17 +5,20 @@ import { explain, judge, winChance } from "./explain.js";
 import { Engine, MODELS } from "./engine.js";
 import { buildBook, lookup } from "./openings.js";
 import { Position, uci } from "./position.js";
-import { findTactics, MEANING } from "./tactics.js";
+import { findTactics, isSacrifice, MEANING } from "./tactics.js";
 import { Graph } from "./graph.js";
 import { Board } from "./board.js";
+import { Tree, movesTo } from "./tree.js";
+import { sound } from "./sound.js";
 
 const $ = (selector) => document.querySelector(selector);
 const FOCUS = { time: 5000, lines: 3 }; // 보고 있는 국면
 const REVIEW = { time: 400, lines: 2 }; // 그래프용 나머지 국면. 유일수 판정에 차선수가 필요하다.
 const LINE_LENGTH = 8;
 
-let record = { start: new Chess().fen(), moves: [] };
-let index = 0;
+let tree = new Tree(new Chess().fen());
+let line = tree.line(); // 보고 있는 수순의 마디들. line[0]은 시작 국면이다.
+let current = null; // 보고 있는 마디
 let game, data;
 let model, // 분석에 쓰는 엔진
   focus, // 보고 있는 국면을 읽는다.
@@ -28,10 +31,9 @@ const board = new Board($("#board"), {
   movesFrom: (square) => game.moves({ square, verbose: true }),
   onMove: (move) => play(move),
 });
-const graph = new Graph($("#graph"), $("#tip"), (i) => go(i));
+const graph = new Graph($("#graph"), $("#tip"), (i) => go(line[i]));
 
-const uciMoves = (n) => record.moves.slice(0, n).map((m) => m.lan);
-const keyOf = (n) => record.start + "|" + uciMoves(n).join(" ");
+const uciMoves = (node) => movesTo(node).map((m) => m.lan);
 const text = ({ cp, mate }) =>
   mate ? (mate > 0 ? "+" : "−") + "M" + Math.abs(mate) : score(cp);
 const numbered = (m, first) => {
@@ -57,13 +59,9 @@ function badge(grade) {
 
 /* ---- 수 두기 ---- */
 
+// 본 수순에 없는 수는 만약의 수순으로 갈라진다.
 function play(move) {
-  const old = record.moves[index];
-  if (old?.san !== move.san) {
-    if (old && !confirm("이 수 이후의 기보를 새 진행으로 교체할까요?")) return;
-    record.moves.splice(index, Infinity, move);
-  }
-  go(index + 1);
+  go(tree.add(current, move));
 }
 
 /* ---- 엔진 ---- */
@@ -86,13 +84,13 @@ function store(key, result) {
 }
 
 function analyze() {
-  const key = keyOf(index);
+  const { key } = current;
   const known = cache.get(key);
   focus.stop();
   const over = finished(game);
   if (over) cache.set(key, over);
   else if (!known?.complete)
-    focus.analyze(record.start, uciMoves(index), FOCUS, (result) => {
+    focus.analyze(tree.start, uciMoves(current), FOCUS, (result) => {
       store(key, { ...result, complete: result.done });
       showEngine();
     });
@@ -100,22 +98,24 @@ function analyze() {
 }
 
 // 그래프의 빈 자리를 뒤에서부터 채운다. 뒤 국면을 읽은 전치표가 앞 국면의 판단을 돕는다.
-// 진행이 바뀌면 남은 결과는 버려진다.
+// 보고 있는 수순을 먼저, 본 수순을 그다음에 채운다.
 function reviewNext() {
+  const queue = [...line].reverse().concat(tree.line().reverse());
   if (review.busy) {
-    if (review.key && uciLine().startsWith(review.key)) return;
+    if (queue.some((n) => n.key === review.key)) return;
     review.stop();
   }
-  for (let n = record.moves.length; n >= 0; n--) {
-    const key = keyOf(n);
-    if (cache.has(key) || n === index) continue;
-    const over = n === record.moves.length && finished(replay(record, n));
+  for (const node of queue) {
+    const { key } = node;
+    if (cache.has(key) || node === current) continue;
+    const moves = movesTo(node);
+    const over = !node.children.length && finished(replay({ start: tree.start, moves }, moves.length));
     if (over) {
       cache.set(key, over);
       continue;
     }
     review.key = key;
-    review.analyze(record.start, uciMoves(n), REVIEW, (result) => {
+    review.analyze(tree.start, uciMoves(node), REVIEW, (result) => {
       if (!result.done) return;
       store(key, result);
       showEngine();
@@ -124,11 +124,10 @@ function reviewNext() {
     return;
   }
 }
-const uciLine = () => keyOf(record.moves.length);
 
 const facts = new Map(); // 수마다 변하지 않는 판정 재료
-function factsOf(n) {
-  const move = record.moves[n - 1];
+function factsOf(node) {
+  const { move } = node;
   const key = move.before + move.lan;
   if (!facts.has(key)) {
     const pos = new Position(move.before);
@@ -138,28 +137,44 @@ function factsOf(n) {
   }
   const { forced, fair } = facts.get(key);
   // 되잡기와 손해 없는 포획은 교환에서 당연한 수다. 기물을 희생하는 포획은 남긴다.
-  return { forced, exchange: fair || (!!move.captured && captureSquare(n) === move.to) };
+  return { forced, exchange: fair || (!!move.captured && captureSquare(node) === move.to) };
 }
-// n번째 수를 두기 직전에 상대가 기물을 잡은 칸
-const captureSquare = (n) => (record.moves[n - 2]?.captured ? record.moves[n - 2].to : undefined);
+// 이 수를 두기 직전에 상대가 기물을 잡은 칸
+const captureSquare = ({ parent }) => (parent.move?.captured ? parent.move.to : undefined);
 
-function verdict(n) {
-  if (!model.explains) return null;
-  const lines = cache.get(keyOf(n - 1))?.lines;
-  const before = lines?.length ? lines : null,
-    after = cache.get(keyOf(n))?.lines[0];
-  const move = record.moves[n - 1];
+const sacrifices = new Map();
+function sacrificed({ before, lan }) {
+  const key = before + lan;
+  if (!sacrifices.has(key)) sacrifices.set(key, isSacrifice(before, lan));
+  return sacrifices.get(key);
+}
+// 얕게 읽은 점수는 출렁이므로 탁월수를 가리지 않는다.
+const settled = (entry) => entry?.done || entry?.depth >= 8;
+// 같은 기준으로 등급을 매기도록 점수를 기본 엔진의 단위로 맞춘다. 메이트는 그대로 둔다.
+const level = (cp) => (Math.abs(cp) >= 10000 ? cp : cp * model.scale);
+
+function verdict(node) {
+  const { move, parent } = node;
   if (!move) return null;
-  const known = { ...factsOf(n), book: !!lookup(book, move.after) };
+  const was = cache.get(parent.key),
+    now = cache.get(node.key);
+  const before = was?.lines.length ? was.lines : null,
+    after = now?.lines[0];
+  const known = {
+    ...factsOf(node),
+    book: !!lookup(book, move.after),
+    sacrifice: () => sacrificed(move),
+    settled: settled(was) && settled(now),
+  };
   // 이론수와 강제수는 엔진을 기다리지 않고 정해진다.
   if (!known.book && !known.forced && (!before || !after)) return null;
-  return { ...judge(move.color, move.lan, before, after?.cp, known), before: before?.[0], after };
+  return { ...judge(move.color, move.lan, before?.map((l) => ({ ...l, cp: level(l.cp) })), after && level(after.cp), known), before: before?.[0], after };
 }
 
 // 지금까지 지나온 마지막 오프닝 이름
 function openingName() {
-  for (let n = index; n > 0; n--) {
-    const entry = lookup(book, record.moves[n - 1].after);
+  for (let node = current; node.move; node = node.parent) {
+    const entry = lookup(book, node.move.after);
     if (entry?.name) return entry.eco + " " + entry.name;
   }
   return "";
@@ -173,30 +188,30 @@ function tacticRow({ kind, text }, lead) {
 
 // 잘 둔 수는 그 수의 전술을, 아쉬운 수는 놓친 전술과 상대에게 허용한 전술을 보여 준다.
 function tacticRows(grade) {
-  const move = record.moves[index - 1];
+  const { move } = current;
   if (!move || !grade?.after) return [];
   const { before, after } = grade;
   if (!grade.bad)
-    return findTactics(move.before, [move.lan, ...after.moves], { recapture: captureSquare(index) })
+    return findTactics(move.before, [move.lan, ...after.moves], { recapture: captureSquare(current) })
       .slice(0, 2)
       .map((t) => tacticRow(t));
-  const missed = findTactics(move.before, before.moves, { plies: 3, recapture: captureSquare(index) })[0];
+  const missed = findTactics(move.before, before.moves, { plies: 3, recapture: captureSquare(current) })[0];
   const allowed = findTactics(move.after, after.moves, { plies: 3, recapture: move.captured && move.to })[0];
   return [missed && tacticRow(missed, "놓친"), allowed && tacticRow(allowed, "허용한")].filter(Boolean);
 }
 
-function sanLine(line) {
+function sanLine(best) {
   const g = new Chess(game.fen());
-  return line.moves.slice(0, LINE_LENGTH).map((m) => g.move(m));
+  return best.moves.slice(0, LINE_LENGTH).map((m) => g.move(m));
 }
 
 /* ---- 표시 ---- */
 
 function showEngine() {
-  const result = cache.get(keyOf(index));
+  const result = cache.get(current.key);
   const main = result?.lines[0];
   const value = !main ? (result?.failed ? "오류" : "…") : result.over === "메이트" ? "메이트" : text(main);
-  const white = main ? winChance(main.cp * model.scale) : 50;
+  const white = main ? winChance(level(main.cp)) : 50;
   $("#score").textContent = value;
   $("#leader").textContent = !main
     ? result?.failed ? "엔진을 불러오지 못했어요" : "계산 중"
@@ -208,10 +223,7 @@ function showEngine() {
   $("#gauge i").style.width = white + "%";
   $("#gauge").ariaLabel = "백 예상 승률 " + Math.round(white) + "%";
 
-  $("#reached").textContent = !model.explains && result?.depth ? "깊이 " + result.depth : "";
-
-  // 평가치만 내는 엔진은 해석 부분을 건너뛴다.
-  if (model.explains) showLines(result, main);
+  showLines(result, main);
   showMove(value);
   showPoints();
 }
@@ -226,22 +238,22 @@ function showLines(result, main) {
   if (result?.over) $("#lines").append(element("p", "", data.result));
   else if (!main) $("#lines").append(element("p", "", "계산 중…"));
   else
-    for (const line of result.lines) {
-      const moves = sanLine(line);
+    for (const best of result.lines) {
+      const moves = sanLine(best);
       const row = element("div", "pv");
       const button = element("button", "", numbered(moves[0], true));
       button.ariaLabel = moves[0].san + " 두기";
       button.onclick = () => play(moves[0]);
       row.append(
-        element("b", "", text(line)),
+        element("b", "", text(best)),
         button,
         element("span", "", moves.slice(1).map((m) => numbered(m)).join(" ")),
       );
       $("#lines").append(row);
-      if (line === main) arrow(moves[0]);
+      if (best === main) arrow(moves[0]);
     }
-  if (main && !result.over) {
-    const last = record.moves[index - 1];
+  if (model.explains && main && !result.over) {
+    const last = current.move;
     const plan = findTactics(game.fen(), main.moves, { plies: 5, recapture: last?.captured && last.to })[0];
     if (plan) $("#lines").append(tacticRow(plan, sanLine(main)[plan.ply].san));
   }
@@ -255,13 +267,12 @@ function showLines(result, main) {
     $("#theory").append(button);
   }
   $("#opening").textContent = openingName();
-
 }
 
 // 이번 수의 등급과 이유
 function showMove(value) {
-  const move = record.moves[index - 1];
-  const grade = verdict(index);
+  const { move } = current;
+  const grade = verdict(current);
   $("#heading").textContent = move ? numbered(move, true) : "첫 수를 두어 보세요!";
   if (grade) {
     const chip = element("span", "chip " + grade.kind);
@@ -269,48 +280,47 @@ function showMove(value) {
     $("#heading").append(chip);
   }
   board.mark(move?.to, isMarked(grade) && badge(grade));
-  const tactics = tacticRows(grade);
-  const notes = move ? data.notes.slice(0, tactics.length ? 2 : 3) : ["기물을 누르고 표시된 칸을 누르면 돼요. 화살표가 최선수예요."];
+  // 전술과 평가 변화는 해석이 되는 엔진에서만 설명한다.
+  const tactics = model.explains ? tacticRows(grade) : [];
+  const notes = move ? (model.explains ? data.notes.slice(0, tactics.length ? 2 : 3) : []) : ["기물을 누르고 표시된 칸을 누르면 돼요. 화살표가 최선수예요."];
+  if (grade?.why)
+    notes.unshift(grade.why === "sacrifice" ? "기물을 내주고도 좋은 수예요" : `평가를 크게 끌어올렸어요 (${text(grade.before)} → ${value})`);
   if (grade?.bad) {
     const best = new Chess(move.before).move(grade.before.moves[0]);
     notes.unshift(`${best.san}가 더 좋았어요 (${text(grade.before)} → ${value})`);
   }
   $("#notes").replaceChildren(...notes.map((n) => element("p", "", n)), ...tactics);
+}
 
+// 마디의 그래프 점. 분석 전이면 null
+function point(node, grade) {
+  const entry = cache.get(node.key);
+  if (!entry?.lines.length) return null;
+  return {
+    cp: entry.lines[0].cp,
+    text: entry.over || text(entry.lines[0]),
+    label: node.move ? numbered(node.move, true) + (grade ? " · " + grade.name : "") : "시작",
+    error: isError(grade) ? grade.kind : "",
+  };
 }
 
 // 그래프와 기보 표시
 function showPoints() {
-  const cells = $("#history").querySelectorAll("button");
-  const points = [];
-  let ready = 0;
-  for (let n = 0; n <= record.moves.length; n++) {
-    const entry = cache.get(keyOf(n));
-    const g = verdict(n),
-      m = record.moves[n - 1];
-    const cell = cells[n - 1];
-    if (cell) {
-      cell.querySelector(".badge")?.remove();
-      if (isMarked(g)) cell.children[0].after(badge(g));
-    }
-    if (!entry?.lines.length) {
-      points.push(null);
-      ready += entry ? 1 : 0;
-      continue;
-    }
-    ready++;
-    const shown = entry.over || text(entry.lines[0]);
-    points.push({
-      cp: entry.lines[0].cp,
-      text: shown,
-      label: m ? numbered(m, true) + (g ? " · " + g.name : "") : "시작",
-      error: isError(g) ? g.kind : "",
-    });
-    if (cell) cell.lastChild.textContent = shown;
+  const points = new Map();
+  for (const node of tree.all()) {
+    const grade = verdict(node);
+    points.set(node, point(node, grade));
+    const cell = cells.get(node);
+    if (!cell) continue;
+    cell.querySelector(".badge")?.remove();
+    if (isMarked(grade)) cell.children[0].after(badge(grade));
+    cell.lastChild.textContent = points.get(node)?.text || "";
   }
-  graph.update(points, index);
-  $("#progress").textContent =
-    ready <= record.moves.length ? `분석 중 ${ready}/${record.moves.length + 1}` : "누르면 그 수로 이동";
+  const branched = !line.at(-1).main;
+  graph.update(line.map((n) => points.get(n)), current.ply, branched ? tree.line().map((n) => points.get(n)) : []);
+  $("#compared").hidden = !branched;
+  const ready = line.filter((n) => cache.has(n.key)).length;
+  $("#progress").textContent = ready < line.length ? `분석 중 ${ready}/${line.length}` : "누르면 그 수로 이동";
 }
 
 function arrow(move) {
@@ -378,68 +388,142 @@ function material(row) {
   return list.length ? list : ["양쪽이 같습니다"];
 }
 
-// 한 줄에 번호, 백의 수, 흑의 수를 놓는다.
-function showHistory() {
-  const history = $("#history");
-  history.replaceChildren();
-  $("#sides").hidden = !record.moves.length;
-  if (!record.moves.length) history.append(element("p", "", "아직 둔 수가 없어요."));
-  let row;
-  record.moves.forEach((m, i) => {
-    if (m.color === "w" || !i) {
-      row = element("div", "turn");
-      row.append(element("span", "", m.before.split(" ")[5]));
-      if (m.color === "b") row.append(element("span", "", "…"));
-      history.append(row);
-    }
-    const btn = element("button", i === index - 1 ? "active" : "");
-    if (i === index - 1) btn.ariaCurrent = "true";
-    btn.append(element("span", "", m.san), element("small", "", ""));
-    btn.onclick = () => go(i + 1);
-    row.append(btn);
-  });
-  const active = history.querySelector(".active");
-  history.scrollTop = active ? active.offsetTop - history.clientHeight / 2 : 0;
+const cells = new Map(); // 마디 → 기보의 단추
+function cell(node, label) {
+  const button = element("button", node === current ? "active" : "");
+  if (node === current) button.ariaCurrent = "true";
+  button.append(element("span", "", label), element("small", "", ""));
+  button.onclick = () => go(node);
+  cells.set(node, button);
+  return button;
 }
 
-function go(n) {
-  const forward = n === index + 1;
-  index = n;
-  game = replay(record, n);
-  const move = record.moves[n - 1];
+// 만약의 수순 하나. 그 안에서 다시 갈라진 수순은 안쪽에 넣는다.
+function branch(first) {
+  const box = element("div", "branch");
+  const erase = element("button", "erase", "×");
+  box.append(element("b", "", "만약"), erase);
+  const inner = [];
+  for (let node = first; node; node = node.children[0]) {
+    box.append(cell(node, numbered(node.move, node === first)));
+    inner.push(...node.children.slice(1).map(branch));
+  }
+  erase.ariaLabel = numbered(first.move, true) + " 가지 지우기";
+  erase.onclick = () => {
+    const inside = tree.all(first).includes(current);
+    const kept = inside ? first.parent : current;
+    tree.remove(first);
+    go(kept);
+  };
+  box.append(...inner);
+  return box;
+}
+
+// 한 줄에 번호, 백의 수, 흑의 수를 놓고, 갈라진 수순은 대신한 수의 아래에 붙인다.
+function showHistory() {
+  const history = $("#history");
+  const top = history.scrollTop;
+  history.replaceChildren();
+  cells.clear();
+  const main = tree.line().slice(1);
+  const ifs = (parent) => parent.children.filter((c) => !c.main).map(branch);
+  $("#sides").hidden = !main.length;
+  if (!main.length) history.append(element("p", "", "아직 둔 수가 없어요."));
+  let row,
+    waiting = [];
+  for (const node of main) {
+    const { move } = node;
+    if (move.color === "w" || !row) {
+      history.append(...waiting);
+      waiting = [];
+      row = element("div", "turn");
+      row.append(element("span", "", move.before.split(" ")[5]));
+      if (move.color === "b") row.append(element("span", "", "…"));
+      history.append(row);
+    }
+    row.append(cell(node, move.san));
+    waiting.push(...ifs(node.parent));
+  }
+  history.append(...waiting, ...ifs(main.at(-1) || tree.root));
+  history.scrollTop = top;
+  const active = cells.get(current);
+  if (!active) return (history.scrollTop = 0);
+  // 보이지 않을 때만 스크롤한다.
+  const view = history.getBoundingClientRect(),
+    at = active.getBoundingClientRect();
+  if (at.top < view.top || at.bottom > view.bottom) history.scrollTop += at.top - view.top - view.height / 2;
+}
+
+// 마디의 국면을 보여 준다. 보고 있던 수순 안이면 그 수순을 유지한다.
+function go(node) {
+  const from = current;
+  current = node;
+  // 지워진 가지가 남지 않도록 수순을 다시 읽는다.
+  const last = line.at(-1);
+  line = tree.line(line.includes(node) && tree.all(node).includes(last) ? last : node);
+  const moves = movesTo(node);
+  const { move } = node;
+  game = replay({ start: tree.start, moves }, moves.length);
   data = explain(game, move, move && evaluate(new Chess(move.before)));
-  // 한 수 앞으로 갈 때만 기물이 미끄러진다. 분석에서는 포획 효과를 쓰지 않는다.
-  if (forward) board.play(game, move, { effect: "none" });
+  // 이웃한 수로 갈 때만 기물이 미끄러진다. 분석에서는 포획 효과를 쓰지 않는다.
+  if (from && node.parent === from) board.play(game, move, { effect: "none" });
+  else if (from?.parent === node) board.back(game, from.move, move);
   else board.set(game, move);
+  if (from && node.ply < from.ply) sound("back");
   $("#turn").textContent = data.result || (game.turn() === "w" ? "백" : "흑") + " 차례";
   showCriteria();
-  $("#position").textContent = n + " / " + record.moves.length;
-  $("#first").disabled = $("#prev").disabled = !n;
-  $("#last").disabled = $("#next").disabled = n === record.moves.length;
+  $("#position").textContent = node.ply + " / " + (line.length - 1);
+  $("#first").disabled = $("#prev").disabled = !node.ply;
+  $("#undo").disabled = !node.ply;
+  $("#last").disabled = $("#next").disabled = node === line.at(-1);
+  const first = line.find((n) => !n.main);
+  $("#variation").hidden = !first;
+  if (first) $("#variation span").textContent = "만약의 수순 · " + numbered(first.move, true);
   showHistory();
   analyze();
   showEngine();
 }
 
-$("#first").onclick = () => go(0);
-$("#prev").onclick = () => go(index - 1);
-$("#next").onclick = () => go(index + 1);
-$("#last").onclick = () => go(record.moves.length);
+$("#first").onclick = () => go(tree.root);
+$("#prev").onclick = () => go(current.parent);
+$("#next").onclick = () => go(line[current.ply + 1]);
+$("#last").onclick = () => go(line.at(-1));
+// 갈라진 자리로 돌아가 본 수순을 본다.
+$("#return").onclick = () => {
+  const { parent } = line.find((n) => !n.main);
+  line = tree.line(parent);
+  go(parent);
+};
+// 보고 있는 수와 그 뒤를 지우고 그 자리에서 다시 둔다.
+$("#undo").onclick = () => {
+  const node = current;
+  const count = tree.all(node).length - 1;
+  if (count && !confirm(`${numbered(node.move, true)}와 그 뒤의 ${count}수를 지울까요?`)) return;
+  tree.remove(node);
+  go(node.parent);
+};
 document.addEventListener("keydown", (e) => {
   if ($("main[data-view=analysis]").hidden || e.target.matches("textarea") || $("dialog[open]")) return;
-  if (e.key === "ArrowLeft" && index) go(index - 1);
-  if (e.key === "ArrowRight" && index < record.moves.length) go(index + 1);
+  if (e.key === "ArrowLeft" && current.parent) go(current.parent);
+  if (e.key === "ArrowRight" && line[current.ply + 1]) go(line[current.ply + 1]);
 });
 $("#turnaround").onclick = () => flip(!board.flipped);
 $("#reset").onclick = () => {
-  if (record.moves.length && !confirm("기보를 지우고 새 판을 시작할까요?")) return;
-  record = { start: new Chess().fen(), moves: [] };
-  go(0);
+  if (tree.root.children.length && !confirm("기보를 지우고 새 판을 시작할까요?")) return;
+  load(new Tree(new Chess().fen()));
 };
+// 다른 기보를 열고 마지막 국면을 보여 준다.
+function load(next) {
+  tree = next;
+  current = null;
+  line = tree.line();
+  go(line.at(-1));
+}
 const dialog = $("#pgn");
 $("#load").onclick = () => dialog.showModal();
 $("#cancel").onclick = () => dialog.close();
 $("#import").onclick = () => {
+  let record;
   try {
     record = parse($("textarea").value);
   } catch {
@@ -448,7 +532,7 @@ $("#import").onclick = () => {
   }
   $("#error").textContent = "";
   dialog.close();
-  go(record.moves.length);
+  load(new Tree(record.start, record.moves));
 };
 // 엔진을 바꾼다. 분석 결과는 엔진마다 따로 남는다.
 function use(name) {
@@ -476,12 +560,16 @@ function flip(flipped) {
 }
 // 대국 기록을 받아 마지막 국면부터 분석한다. 기록이 없으면 하던 분석을 이어 간다.
 export function open(next, flipped) {
-  if (next) {
-    record = { start: next.start, moves: [...next.moves] };
+  const key = next && next.start + "|" + next.moves.map((m) => m.lan).join(" ");
+  // 같은 대국을 다시 열면 만들어 둔 만약의 수순을 지킨다.
+  if (next && !(tree.fixed && tree.line().at(-1).key === key)) {
     flip(flipped);
+    load(new Tree(next.start, next.moves));
+  } else {
+    const node = current || tree.root;
+    current = null;
+    go(node);
   }
-  index = -2;
-  go(next ? record.moves.length : Math.min(record.moves.length, paused));
   if (!book)
     setTimeout(() => {
       book = buildBook();
@@ -489,9 +577,7 @@ export function open(next, flipped) {
     });
 }
 // 화면을 떠나면 계산을 멈춘다.
-let paused = 0;
 export function leave() {
-  paused = Math.max(0, index);
   focus.stop();
   review.stop();
 }
