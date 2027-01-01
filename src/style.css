@@ -325,6 +325,15 @@ i.black {
   font-size: 2.3cqw;
   box-shadow: 0 0 0 2px white;
 }
+.badge.book {
+  background: #f3e3c3;
+}
+.badge.only {
+  background: var(--arrow);
+}
+.badge.forced {
+  background: var(--soft);
+}
 .chip {
   display: inline-flex;
   align-items: center;
@@ -339,6 +348,15 @@ i.black {
 .chip.slip,
 .chip.mistake {
   background: #fff0cf;
+}
+.chip.book {
+  background: #fbf1dc;
+}
+.chip.only {
+  background: #e2eefc;
+}
+.chip.forced {
+  background: #eef0f3;
 }
 .chip.blunder {
   background: #fde4e4;
@@ -366,6 +384,40 @@ i.black {
   background: var(--arrow);
   color: white;
   box-shadow: 0 3px 0 #1757ac;
+}
+.tactic {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #f1eefc;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.tactic b {
+  margin-right: 8px;
+  color: var(--black-side);
+}
+.tactic small {
+  display: block;
+}
+#theory {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+#theory button {
+  padding: 5px 11px;
+  background: #fbf1dc;
+}
+#theory:empty,
+#opening:empty {
+  display: none;
+}
+#opening {
+  margin: 0 0 12px;
+  font-size: 14px;
 }
 .ends {
   display: flex;
