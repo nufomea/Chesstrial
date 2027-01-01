@@ -6,6 +6,8 @@ export const DIAG = [-17, -15, 15, 17];
 export const LINE = [-16, -1, 1, 16];
 export const ALL = [...DIAG, ...LINE];
 export const STEPS = [[], [], KNIGHT, DIAG, LINE, ALL, ALL];
+// 교환 계산용 기물 가치
+export const VALUE = [0, 100, 320, 330, 500, 950, 20000];
 const LETTERS = ".pnbrqk";
 const EP = 1,
   CASTLE = 2,
@@ -127,6 +129,63 @@ export class Position {
       if (p === (Q | by) || p === ((i < 4 ? B : R) | by)) return true;
     }
     return false;
+  }
+  // 칸 s를 공격하는 by의 기물 중 가장 싼 기물의 칸. 없으면 -1.
+  cheapestAttacker(s, by) {
+    const b = this.board;
+    const down = by ? 16 : -16;
+    for (let d = down - 1; d <= down + 1; d += 2)
+      if (!((s + d) & 0x88) && b[s + d] === (P | by)) return s + d;
+    for (const d of KNIGHT)
+      if (!((s + d) & 0x88) && b[s + d] === (N | by)) return s + d;
+    let best = -1,
+      type = 7;
+    for (let i = 0; i < 8; i++) {
+      const d = ALL[i];
+      let t = s + d;
+      if (!(t & 0x88) && b[t] === (K | by) && type > K) [best, type] = [t, K];
+      while (!(t & 0x88) && !b[t]) t += d;
+      if (t & 0x88 || (b[t] & 8) !== by) continue;
+      const k = b[t] & 7;
+      if (k < type && (k === Q || k === (i < 4 ? B : R))) [best, type] = [t, k];
+    }
+    return best;
+  }
+  // 정적 교환 평가(SEE): 도착 칸에서 서로 싼 기물부터 잡을 때 두는 쪽의 손익(cp).
+  see(m) {
+    const b = this.board;
+    const a = from(m),
+      t = to(m);
+    const saved = [a, b[a], t, b[t]];
+    const gain = [isEnPassant(m) ? VALUE[P] : VALUE[b[t] & 7]];
+    let side = this.side,
+      onSquare = b[a] & 7;
+    if (isEnPassant(m)) {
+      const s = t + (side ? 16 : -16);
+      saved.push(s, b[s]);
+      b[s] = 0;
+    }
+    if (promo(m)) {
+      onSquare = promo(m);
+      gain[0] += VALUE[onSquare] - VALUE[P];
+    }
+    b[a] = 0;
+    b[t] = onSquare | side;
+    for (let n = 1; ; n++) {
+      side ^= BLACK;
+      const s = this.cheapestAttacker(t, side);
+      if (s < 0) break;
+      const type = b[s] & 7;
+      saved.push(s, b[s]);
+      b[s] = 0;
+      if (type === K && this.cheapestAttacker(t, side ^ BLACK) >= 0) break;
+      gain[n] = VALUE[onSquare] - gain[n - 1];
+      onSquare = type;
+      b[t] = type | side;
+    }
+    for (let i = saved.length - 2; i >= 0; i -= 2) b[saved[i]] = saved[i + 1];
+    for (let n = gain.length - 1; n > 0; n--) gain[n - 1] = -Math.max(-gain[n - 1], gain[n]);
+    return gain[0];
   }
   inCheck() {
     return this.attacked(this.kings[this.side >> 3], this.side ^ BLACK);

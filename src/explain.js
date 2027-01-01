@@ -5,10 +5,16 @@ const names = Object.fromEntries([..."pnbrqk"].map((c, i) => [c, KOREAN[i + 1]])
 
 export const winChance = (cp) => 100 / (1 + Math.exp(-WIN_SLOPE * cp));
 
-// 수를 두기 전후의 엔진 점수(백 기준)로 둔 쪽이 잃은 승률을 등급으로 바꾼다.
-export function judge(color, before, after, isBest) {
-  const loss = (winChance(before) - winChance(after)) * (color === "w" ? 1 : -1);
-  if (isBest) return { name: "최선수", kind: "best", mark: "★", loss: 0 };
+// 둔 쪽이 잃은 예상 승률로 수의 등급을 정한다. lines는 두기 전 국면의 상위 수순, after는 둔 뒤의 점수다.
+// book: 이론에 있는 수, forced: 합법수가 하나뿐
+export function judge(color, lan, lines, after, { book, forced } = {}) {
+  const sign = color === "w" ? 1 : -1;
+  const lost = (cp) => (winChance(lines[0].cp) - winChance(cp)) * sign;
+  const loss = lost(after);
+  const best = lines[0].moves[0] === lan;
+  if (forced) return { name: "강제수", kind: "forced", mark: "→", loss: 0 };
+  if (book && (best || loss < 15)) return { name: "이론수", kind: "book", mark: "📖", loss: 0 };
+  if (best) return { name: "최선수", kind: "best", mark: "★", loss: 0 };
   if (loss >= 15) return { name: "큰 실수", kind: "blunder", mark: "??", loss };
   if (loss >= 10) return { name: "실수", kind: "mistake", mark: "?", loss };
   if (loss >= 5) return { name: "아쉬운 수", kind: "slip", mark: "?!", loss };

@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { Chess } from "chess.js";
 import { Position, uci } from "./src/position.js";
@@ -6,6 +7,8 @@ import { evaluate, evaluatePosition } from "./src/evaluate.js";
 import { weights } from "./src/weights.js";
 import { search } from "./src/search.js";
 import { explain, judge } from "./src/explain.js";
+import { buildBook, lookup } from "./src/openings.js";
+import { findTactics, MEANING } from "./src/tactics.js";
 import { parse, replay } from "./src/record.js";
 
 const START = new Chess().fen();
@@ -142,10 +145,72 @@ for (const [pgn, match] of [
       report.rows.reduce((s, r) => s + r.delta, 0),
     );
   });
+const lines = (...cps) => cps.map((cp, i) => ({ cp, moves: [["a", "b", "c"][i]] }));
 test("수의 등급은 둔 쪽의 손해로 정한다", () => {
-  assert.equal(judge("w", 0, -400, false).name, "큰 실수");
-  assert.equal(judge("b", 0, -400, false).name, "좋은 수");
-  assert.equal(judge("b", 0, 400, false).name, "큰 실수");
-  assert.equal(judge("w", 1500, 1200, false).name, "좋은 수");
+  const grade = (...args) => judge(...args).name;
+  assert.equal(grade("w", "x", lines(0), -400), "큰 실수");
+  assert.equal(grade("b", "x", lines(0), -400), "좋은 수");
+  assert.equal(grade("b", "x", lines(0), 400), "큰 실수");
+  assert.equal(grade("w", "x", lines(1500), 1200), "좋은 수");
+});
+test("강제수는 합법수가 하나뿐일 때 준다", () => {
+  assert.equal(judge("w", "a", lines(50), 50, { forced: true }).name, "강제수");
+  assert.equal(judge("w", "a", lines(50), 50).name, "최선수");
+});
+test("이론수는 이론에 있고 큰 실수가 아닐 때 준다", () => {
+  assert.equal(judge("w", "x", lines(50), -20, { book: true }).name, "이론수");
+  assert.equal(judge("w", "x", lines(50), -400, { book: true }).name, "큰 실수");
+});
+test("오프닝 표는 수 순서가 달라도 같은 국면을 찾는다", () => {
+  const book = buildBook(JSON.parse(readFileSync(new URL("./src/openings.json", import.meta.url))));
+  const at = (pgn) => lookup(book, replay(parse(pgn), parse(pgn).moves.length).fen());
+  assert.match(at("1. e4 e5 2. Nf3 Nc6 3. Bb5").name, /루이 로페즈/);
+  assert.ok(at("1. e4 c5").moves.has("g1f3"));
+  assert.equal(at("1. d4 Nf6 2. c4 e6 3. Nc3 Bb4").name, at("1. c4 e6 2. Nc3 Nf6 3. d4 Bb4").name);
+  assert.equal(at("1. a4 h5 2. h4 a5 3. Ra3"), undefined);
+});
+test("교환 평가(SEE)", () => {
+  const see = (fen, text) => {
+    const pos = new Position(fen);
+    const before = pos.board.join();
+    const value = pos.see(pos.legal().find((m) => uci(m) === text));
+    assert.equal(pos.board.join(), before);
+    return value;
+  };
+  assert.equal(see("4k3/8/3p4/4p3/8/5N2/8/4K3 w - - 0 1", "f3e5"), 100 - 320);
+  assert.equal(see("4k3/8/8/4p3/8/5N2/8/4K3 w - - 0 1", "f3e5"), 100);
+  assert.equal(see("4k3/4r3/8/4p3/8/8/4R3/4RK2 w - - 0 1", "e2e5"), 100);
+  assert.equal(see("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1", "e5d6"), 100);
+  assert.equal(see("3rk3/2P5/8/8/8/8/8/4K3 w - - 0 1", "c7d8q"), 500 + 850 - 950);
+});
+for (const [kind, fen, moves, options] of [
+  ["포크", "r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1", "d5c7 e8d7 c7a8 d7c6"],
+  ["핀", "4k3/8/2n5/8/8/8/8/4KB2 w - - 0 1", "f1b5 e8d7"],
+  ["스큐어", "4q3/8/4k3/8/8/8/8/R5K1 w - - 0 1", "a1e1 e6d7 e1e8 d7e8"],
+  ["디스커버드 체크", "4k3/8/8/8/4N3/8/8/4R1K1 w - - 0 1", "e4c5 e8f7"],
+  ["더블 체크", "4k3/8/8/8/4N3/8/8/4R1K1 w - - 0 1", "e4d6 e8d7"],
+  ["방어 제거", "4k3/8/2n5/4b3/8/8/8/2R1RK2 w - - 0 1", "c1c6 e8d7 e1e5 d7c6"],
+  ["디코이", "2k2b2/8/8/2N5/5q2/8/8/3RK3 w - - 0 1", "d1d8 c8d8 c5e6 d8e7 e6f4 e7f6"],
+  ["디플렉션", "3qk3/8/8/8/2B5/8/8/3QK3 w - - 0 1", "c4f7 e8f7 d1d8 f7g6"],
+  ["백랭크 메이트", "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "a1a8"],
+  ["질식 메이트", "6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1", "g5f7"],
+  ["공짜 기물", "4k3/8/8/3n4/8/8/8/3RK3 w - - 0 1", "d1d5 e8e7"],
+])
+  test("전술 · " + kind, () => {
+    const found = findTactics(fen, moves.split(" "), options);
+    assert.ok(found.some((t) => t.kind === kind), JSON.stringify(found));
+    assert.ok(found.every((t) => MEANING[t.kind]));
+  });
+test("전술이 아닌 수에는 붙이지 않는다", () => {
+  // 지켜진 두 기물을 건드리지만 얻는 것이 없다.
+  assert.deepEqual(findTactics("4k3/1r6/8/8/8/8/8/4K1N1 w - - 0 1", ["g1f3", "b7b1"]), []);
+  // 퀸을 잡아도 다음 수에 메이트당한다.
+  assert.deepEqual(
+    findTactics("1Q2kb1r/p2n1ppp/4q3/4p1B1/4P3/8/PPP2PPP/2KR4 b k - 1 16", ["d7b8", "d1d8"]),
+    [],
+  );
+  // 되잡기와 퀸 맞교환
+  assert.deepEqual(findTactics("4k3/8/8/3n4/8/8/8/3RK3 w - - 0 1", ["d1d5", "e8e7"], { recapture: "d5" }), []);
+  assert.deepEqual(findTactics("3qk3/8/8/8/8/8/8/3QK3 w - - 0 1", ["d1d8", "e8d8"]), []);
 });
 test("잘못된 수 거부", () => assert.throws(() => parse("1. e5")));

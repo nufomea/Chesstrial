@@ -1,22 +1,51 @@
-import { P, K, Q, BLACK, from, to, promo, isEnPassant, uci } from "./position.js";
+import { P, K, Q, VALUE, from, to, promo, isEnPassant, uci } from "./position.js";
 import { evaluatePosition } from "./evaluate.js";
 
 export const MATE = 30000;
 const NEAR_MATE = MATE - 500;
 const MAX_PLY = 100;
-const VALUE = [0, 100, 320, 330, 500, 950, 0];
 const EXACT = 1,
   LOWER = 2,
   UPPER = 3;
 const STOP = Symbol("stop");
 
-// 전치표: 이미 계산한 국면의 점수와 좋은 수를 기억한다.
-const SIZE = 1 << 19;
+// 전치표(TT): 이미 계산한 국면의 점수와 좋은 수를 기억한다.
+// 두 칸을 한 묶음으로 써서 앞 칸에는 깊은 결과, 뒤 칸에는 최근 결과를 남긴다.
+const SIZE = 1 << 20;
 const ttKey = new Int32Array(SIZE),
   ttMove = new Int32Array(SIZE),
   ttScore = new Int16Array(SIZE),
   ttDepth = new Int8Array(SIZE),
-  ttFlag = new Uint8Array(SIZE);
+  ttFlag = new Uint8Array(SIZE),
+  ttAge = new Uint8Array(SIZE);
+let age = 0;
+
+function probe() {
+  const slot = (pos.h1 & (SIZE - 2)) >>> 0;
+  if (ttFlag[slot] && ttKey[slot] === pos.h2) return slot;
+  if (ttFlag[slot + 1] && ttKey[slot + 1] === pos.h2) return slot + 1;
+  return -1;
+}
+function store(move, value, depth, flag, ply) {
+  let slot = (pos.h1 & (SIZE - 2)) >>> 0;
+  const same = ttKey[slot] === pos.h2;
+  if (!same && ttFlag[slot] && ttAge[slot] === age && ttDepth[slot] > depth) slot++;
+  if (!move && ttKey[slot] === pos.h2) move = ttMove[slot];
+  ttKey[slot] = pos.h2;
+  ttMove[slot] = move;
+  ttDepth[slot] = depth;
+  ttFlag[slot] = flag;
+  ttAge[slot] = age;
+  ttScore[slot] = value > NEAR_MATE ? value + ply : value < -NEAR_MATE ? value - ply : value;
+}
+// 저장된 점수로 지금 창을 바로 끝낼 수 있으면 그 점수를, 아니면 null을 반환한다.
+function cutoff(slot, alpha, beta, ply) {
+  let v = ttScore[slot];
+  if (v > NEAR_MATE) v -= ply;
+  else if (v < -NEAR_MATE) v += ply;
+  const flag = ttFlag[slot];
+  return flag === EXACT || (flag === LOWER ? v >= beta : v <= alpha) ? v : null;
+}
 
 // 평가는 가장 비싼 계산이므로 따로 기억한다.
 const EVALS = 1 << 17;
@@ -25,6 +54,8 @@ const evalKey1 = new Int32Array(EVALS),
   evalScore = new Int16Array(EVALS);
 
 const history = new Int32Array(16 * 128);
+const counters = new Int32Array(16 * 128); // 상대의 직전 수에 잘 통했던 응수
+const stands = new Int32Array(MAX_PLY + 2);
 const killers = new Int32Array(MAX_PLY * 2 + 4);
 const pv = Array.from({ length: MAX_PLY + 2 }, () => []);
 let pos, nodes, deadline, nodeLimit;
@@ -50,15 +81,31 @@ function tick() {
   if (nodes > nodeLimit || (!(nodes & 1023) && Date.now() > deadline)) throw STOP;
 }
 
+function learn(slot, bonus) {
+  history[slot] += bonus - Math.trunc((history[slot] * Math.abs(bonus)) / 16384);
+}
+
+// 직전 수의 기물과 도착 칸
+function previous() {
+  const last = pos.stack.at(-1);
+  return last?.m === undefined ? 0 : last.piece * 128 + to(last.m);
+}
+
+// 좋은 포획 → 킬러 → 응수표 → 이력 순으로 보고, 손해 보는 포획은 마지막에 본다.
 function ordered(list, best, ply) {
   const b = pos.board;
+  const counter = counters[previous()];
   const scores = list.map((m) => {
     if (m === best) return 1e9;
     const taken = isEnPassant(m) ? P : b[to(m)] & 7;
-    if (taken || promo(m))
-      return 1e8 + (VALUE[taken] + VALUE[promo(m)]) * 16 - (b[from(m)] & 7);
+    if (taken || promo(m)) {
+      const piece = b[from(m)] & 7;
+      const rank = (VALUE[taken] + VALUE[promo(m)]) * 16 - piece;
+      return VALUE[piece] > VALUE[taken] && pos.see(m) < 0 ? rank - 1e8 : rank + 1e8;
+    }
     if (m === killers[ply * 2]) return 9e7;
     if (m === killers[ply * 2 + 1]) return 8e7;
+    if (m === counter) return 7e7;
     return history[b[from(m)] * 128 + to(m)];
   });
   // 가지치기로 뒤쪽은 안 볼 때가 많아 필요한 만큼만 고른다.
@@ -82,40 +129,45 @@ function insufficient() {
   return minor < 2;
 }
 
-// 포획이 끝날 때까지 더 읽어 교환 도중의 점수를 믿는 실수를 막는다.
+// 정지 탐색: 포획이 끝날 때까지 더 읽어 교환 도중의 점수를 믿는 실수를 막는다.
 function quiesce(alpha, beta, ply) {
   tick();
-  const check = pos.inCheck();
-  let best = -MATE + ply,
-    stand = 0;
   if (ply >= MAX_PLY) return evaluation();
+  const slot = probe();
+  if (slot >= 0) {
+    const v = cutoff(slot, alpha, beta, ply);
+    if (v !== null) return v;
+  }
+  const check = pos.inCheck();
+  const start = alpha;
+  let best = -MATE + ply,
+    bestMove = 0,
+    stand = 0;
   if (!check) {
     best = stand = evaluation();
     if (best >= beta) return best;
     if (best > alpha) alpha = best;
   }
   const list = pos.moves(!check);
-  const pick = ordered(list, 0, ply);
+  const pick = ordered(list, slot >= 0 ? ttMove[slot] : 0, ply);
   for (let i = 0; i < list.length; i++) {
     const m = pick(i);
     if (!check) {
-      const gain = (isEnPassant(m) ? 100 : VALUE[pos.board[to(m)] & 7]) + VALUE[promo(m)];
-      if (stand + gain + 150 <= alpha) continue;
-      // 더 비싼 기물로 지켜진 기물을 잡는 손해 교환은 건너뛴다.
-      if (
-        !promo(m) &&
-        VALUE[pos.board[from(m)] & 7] > gain + 50 &&
-        pos.attacked(to(m), pos.side ^ BLACK)
-      )
-        continue;
+      const victim = isEnPassant(m) ? P : pos.board[to(m)] & 7;
+      if (stand + VALUE[victim] + VALUE[promo(m)] + 150 <= alpha) continue;
+      if (VALUE[pos.board[from(m)] & 7] > VALUE[victim] && pos.see(m) < 0) continue;
     }
     if (!pos.make(m)) continue;
     const value = -quiesce(-beta, -alpha, ply + 1);
     pos.undo();
-    if (value > best) best = value;
+    if (value > best) {
+      best = value;
+      bestMove = m;
+    }
     if (value > alpha) alpha = value;
     if (alpha >= beta) break;
   }
+  store(bestMove, best, 0, best >= beta ? LOWER : best > start ? EXACT : UPPER, ply);
   return best;
 }
 
@@ -137,25 +189,26 @@ function negamax(depth, alpha, beta, ply, canPass, excluded) {
   }
 
   const wide = beta - alpha > 1;
-  const slot = pos.h1 & (SIZE - 1);
-  const found = ttFlag[slot] && ttKey[slot] === pos.h2;
-  const ttBest = found ? ttMove[slot] : 0;
-  if (found && !wide && ttDepth[slot] >= depth) {
-    let v = ttScore[slot];
-    if (v > NEAR_MATE) v -= ply;
-    else if (v < -NEAR_MATE) v += ply;
-    const flag = ttFlag[slot];
-    if (flag === EXACT || (flag === LOWER ? v >= beta : v <= alpha)) return v;
+  const slot = probe();
+  const ttBest = slot >= 0 ? ttMove[slot] : 0;
+  if (slot >= 0 && !wide && ttDepth[slot] >= depth) {
+    const v = cutoff(slot, alpha, beta, ply);
+    if (v !== null) return v;
   }
+  // 참고할 수가 없는 국면은 먼저 얕게 읽어 수 순서를 마련한다.
+  if (!ttBest && depth >= 4 && ply) depth--;
 
-  let stand = 0;
+  const stand = check ? -MATE : evaluation();
+  stands[ply] = stand;
+  const improving = !check && (ply < 2 || stand > stands[ply - 2]);
   if (!check && !wide) {
-    stand = evaluation();
-    if (depth <= 4 && Math.abs(beta) < NEAR_MATE && stand - 90 * depth >= beta) return stand;
+    if (depth <= 6 && Math.abs(beta) < NEAR_MATE && stand - 85 * (depth - improving) >= beta)
+      return stand;
     // 한 번 쉬어도 좋다면 이 국면은 이미 충분히 좋다. 추크추방이 흔한 폰 종반은 제외한다.
     if (canPass && depth >= 3 && stand >= beta && hasPieces()) {
       pos.pass();
-      const v = -negamax(depth - 3 - (depth >> 2), -beta, -beta + 1, ply + 1, false);
+      const cut = 3 + Math.floor(depth / 4) + Math.min(2, Math.floor((stand - beta) / 200));
+      const v = -negamax(depth - cut, -beta, -beta + 1, ply + 1, false);
       pos.unpass();
       if (v >= beta) return v > NEAR_MATE ? beta : v;
     }
@@ -164,6 +217,7 @@ function negamax(depth, alpha, beta, ply, canPass, excluded) {
   const list = pos.moves();
   const pick = ordered(list, ttBest, ply);
   const start = alpha;
+  const tried = [];
   let best = -MATE + ply,
     bestMove = 0,
     played = 0;
@@ -172,11 +226,14 @@ function negamax(depth, alpha, beta, ply, canPass, excluded) {
     if (excluded?.includes(m)) continue;
     const quiet = !pos.board[to(m)] && !promo(m) && !isEnPassant(m);
     const moved = pos.board[from(m)] * 128 + to(m);
+    const prunable = ply && !check && best > -NEAR_MATE;
+    if (prunable && !quiet && depth <= 5 && played && pos.see(m) < -90 * depth) continue;
     if (!pos.make(m)) continue;
     played++;
     const gives = pos.inCheck();
-    if (!wide && !check && !gives && quiet && played > 1 && best > -NEAR_MATE &&
-      ((depth <= 3 && stand + 110 * depth <= alpha) || (depth <= 3 && played > 6 + depth * depth * 2))) {
+    if (prunable && !wide && !gives && quiet && played > 1 &&
+      ((depth <= 5 && stand + 100 * depth + 50 <= alpha) ||
+        (depth <= 5 && played > (4 + depth * depth) / (improving ? 1 : 2)))) {
       pos.undo();
       continue;
     }
@@ -184,9 +241,12 @@ function negamax(depth, alpha, beta, ply, canPass, excluded) {
     if (played === 1) value = -negamax(depth - 1, -beta, -alpha, ply + 1, true);
     else {
       let cut = 0;
-      if (depth >= 3 && played > 3 && quiet && !check && !gives) {
-        cut = Math.floor(0.6 + (Math.log(depth) * Math.log(played)) / 2.2);
+      if (depth >= 3 && played > 2 && quiet && !check) {
+        cut = Math.floor(0.7 + (Math.log(depth) * Math.log(played)) / 2);
         if (wide) cut--;
+        if (gives) cut--;
+        if (!improving) cut++;
+        cut -= Math.trunc(history[moved] / 6000);
         cut = Math.max(0, Math.min(cut, depth - 2));
       }
       value = -negamax(depth - 1 - cut, -alpha - 1, -alpha, ply + 1, true);
@@ -209,20 +269,19 @@ function negamax(depth, alpha, beta, ply, canPass, excluded) {
             killers[ply * 2 + 1] = killers[ply * 2];
             killers[ply * 2] = m;
           }
-          history[moved] = Math.min(7e7, history[moved] + depth * depth);
+          counters[previous()] = m;
+          const bonus = Math.min(1600, 16 * depth * depth);
+          learn(moved, bonus);
+          for (const slot of tried) learn(slot, -bonus);
         }
         break;
       }
     }
+    if (quiet) tried.push(moved);
   }
-  if (!played) return excluded ? -MATE : check ? -MATE + ply : 0;
-  if (!excluded?.length) {
-    ttKey[slot] = pos.h2;
-    ttMove[slot] = bestMove;
-    ttDepth[slot] = depth;
-    ttFlag[slot] = best >= beta ? LOWER : best > start ? EXACT : UPPER;
-    ttScore[slot] = best > NEAR_MATE ? best + ply : best < -NEAR_MATE ? best - ply : best;
-  }
+  if (!played) return excluded?.length ? -MATE : check ? -MATE + ply : 0;
+  if (!excluded?.length)
+    store(bestMove, best, depth, best >= beta ? LOWER : best > start ? EXACT : UPPER, ply);
   return best;
 }
 
@@ -235,6 +294,24 @@ function hasPieces() {
   return false;
 }
 
+// 직전 깊이의 점수 근처만 좁게 읽고, 벗어나면 창을 넓혀 다시 읽는다.
+function aspire(depth, guess, excluded) {
+  let margin = 30;
+  let low = -MATE,
+    high = MATE;
+  if (depth >= 5 && guess !== undefined && Math.abs(guess) < 2000) {
+    low = guess - margin;
+    high = guess + margin;
+  }
+  for (;;) {
+    const value = negamax(depth, low, high, 0, false, excluded);
+    margin *= 4;
+    if (value <= low && low > -MATE) low = margin > 500 ? -MATE : value - margin;
+    else if (value >= high && high < MATE) high = margin > 500 ? MATE : value + margin;
+    else return value;
+  }
+}
+
 // 깊이를 1씩 늘리며 상위 수순을 찾는다. 점수는 백 기준이며 mate는 남은 수(음수면 흑의 메이트)다.
 export function search(position, options = {}) {
   const { depth = 30, time = Infinity, nodes: limit = Infinity, lines = 1, onDepth } = options;
@@ -242,7 +319,9 @@ export function search(position, options = {}) {
   nodes = 0;
   deadline = Date.now() + time;
   nodeLimit = limit;
+  age = (age + 1) & 255;
   history.fill(0);
+  counters.fill(0);
   killers.fill(0);
   const sign = pos.side ? -1 : 1;
   const saved = pos.stack.length;
@@ -254,11 +333,12 @@ export function search(position, options = {}) {
       const found = [];
       const excluded = [];
       for (let i = 0; i < count; i++) {
-        const value = negamax(d, -MATE, MATE, 0, false, excluded);
+        const value = aspire(d, result.lines[i]?.value, excluded);
         const moves = [...pv[0]];
         excluded.push(moves[0]);
         const near = Math.abs(value) > NEAR_MATE;
         found.push({
+          value,
           cp: near ? sign * Math.sign(value) * 10000 : sign * value || 0,
           mate: near ? sign * Math.sign(value) * Math.ceil((MATE - Math.abs(value)) / 2) : 0,
           moves: moves.map(uci),
