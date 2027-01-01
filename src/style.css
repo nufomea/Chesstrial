@@ -1,3 +1,9 @@
+:root {
+  --white-side: #257de0;
+  --black-side: #f47230;
+  --bad: #dc3c3d;
+  --ink: #183c35;
+}
 * {
   box-sizing: border-box;
 }
@@ -62,7 +68,6 @@ h2 {
   grid-template-columns: repeat(8, 1fr);
   border-radius: 12px;
   overflow: hidden;
-  margin: 16px 0;
   container-type: inline-size;
 }
 #board button {
@@ -143,23 +148,189 @@ nav {
 article {
   margin-bottom: 16px;
 }
+section article {
+  margin-top: 16px;
+}
+.frame {
+  position: relative;
+  margin: 10px 0 16px;
+}
+#board button {
+  touch-action: manipulation;
+}
+#arrow {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  pointer-events: none;
+  fill: var(--white-side);
+  opacity: 0.72;
+}
 #score {
-  font: 600 42px sans-serif;
-  margin: 10px 0;
+  font-size: 24px;
+}
+#gauge {
+  height: 12px;
+  margin-top: 10px;
+  border: 1px solid #1f2f2b;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #1f2f2b;
+}
+#gauge i {
+  display: block;
+  height: 100%;
+  background: #fffef5;
+  transition: width 0.3s;
+}
+.plot {
+  position: relative;
+  margin-top: 8px;
+}
+#graph {
+  display: block;
+  width: 100%;
+  height: 150px;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+#graph text {
+  font-size: 11px;
+  fill: #53675e;
+}
+#graph line {
+  stroke: #e3e8e3;
+}
+#graph .axis {
+  stroke: #aebbb2;
+}
+#graph .cross {
+  stroke: #53675e;
+}
+#graph .area {
+  opacity: 0.25;
+}
+#graph .white {
+  fill: var(--white-side);
+}
+#graph .black {
+  fill: var(--black-side);
+}
+#graph .curve {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+#graph .bad,
+#graph .now {
+  fill: var(--bad);
+  stroke: white;
+  stroke-width: 2;
+  paint-order: stroke;
+}
+#graph .now {
+  fill: var(--ink);
+}
+#tip {
+  position: absolute;
+  top: -14px;
+  transform: translateX(-50%);
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: white;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.legend {
+  display: flex;
+  gap: 14px;
+}
+.legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  border-radius: 2px;
+}
+i.white {
+  background: var(--white-side);
+}
+i.black {
+  background: var(--black-side);
+}
+.legend .bad {
+  background: var(--bad);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.pv {
+  display: grid;
+  grid-template-columns: 52px auto 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  border-top: 1px solid #eee;
+}
+#lines .pv:first-child {
+  border: none;
+}
+.pv b {
+  font-variant-numeric: tabular-nums;
+}
+.pv span {
+  font-size: 13px;
+  color: #53675e;
+  line-height: 1.5;
+}
+.pv:first-child button {
+  background: #14574a;
+  color: white;
+}
+.ends {
+  display: flex;
+  justify-content: space-between;
+  margin: 8px 58px 2px 74px;
 }
 summary {
+  display: grid;
+  grid-template-columns: 66px 1fr 50px;
+  align-items: center;
+  gap: 8px;
   cursor: pointer;
-  padding: 12px 0;
-  color: #183c35;
-  font-size: 15px;
+  padding: 8px 0;
+  font-size: 14px;
+  color: var(--ink);
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
 }
 summary b {
-  float: right;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.track {
+  position: relative;
+  height: 14px;
+  background: linear-gradient(#aebbb2, #aebbb2) center / 1px 100% no-repeat;
+}
+.bar {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 50%;
+  border-radius: 0 4px 4px 0;
+}
+.bar.black {
+  left: auto;
+  right: 50%;
+  border-radius: 4px 0 0 4px;
 }
 details {
   border-top: 1px solid #eee;
   font-size: 13px;
-  line-height: 1.9;
 }
 p,
 details,
@@ -170,6 +341,13 @@ small {
 p {
   margin: 8px 0;
 }
+details p {
+  margin: 0 0 8px;
+}
+#promotion button {
+  margin: 12px 6px 0 0;
+  font-size: 17px;
+}
 #history {
   margin-top: 12px;
   position: relative;
@@ -178,6 +356,15 @@ p {
 }
 #history button {
   margin: 2px;
+  padding: 6px 9px;
+}
+#history small {
+  margin-left: 5px;
+  font-size: 11px;
+}
+#history .active small,
+#history button:hover small {
+  color: inherit;
 }
 textarea {
   width: 100%;
@@ -199,5 +386,24 @@ dialog::backdrop {
   }
   button {
     padding: 8px;
+  }
+  header {
+    padding: 12px 0;
+  }
+  nav button {
+    min-height: 44px;
+    flex: 1;
+  }
+  #board {
+    border-radius: 5px;
+  }
+  #position {
+    white-space: nowrap;
+  }
+  article {
+    padding: 16px;
+  }
+  textarea {
+    font-size: 16px;
   }
 }

@@ -1,0 +1,10 @@
+{
+  "name": "Chesstrial 분석 보드",
+  "short_name": "Chesstrial",
+  "lang": "ko",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f5f5ee",
+  "theme_color": "#14574a",
+  "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }]
+}
