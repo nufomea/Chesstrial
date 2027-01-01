@@ -20,15 +20,15 @@ evaluatePosition은 탐색과 화면이 함께 쓰는 유일한 계산이며 둘
 
 ### src/search.js
 
-negamax 탐색이다. 점수는 내부에서 둘 차례인 쪽 기준이고 결과는 백 기준이다. 시간이 끝나면 마지막으로 완료한 깊이의 결과를 반환하고 국면을 복원한다. 시작 국면이 오프닝 표에 있으면 첫 수순은 표에서 가져온다.
+negamax 탐색이다. 점수는 내부에서 둘 차례인 쪽 기준이고 결과는 백 기준이다. 시간이 끝나면 마지막으로 완료한 깊이의 결과를 반환하고 국면을 복원한다.
 
 ### src/engine.js, src/worker.js
 
-탐색을 Worker에서 실행한다. 새 요청이 오면 진행 중인 Worker를 종료한다. 반복 판정을 위해 시작 FEN과 진행 전체를 전달한다. Worker를 만들 때 오프닝 표를 한 번 넘긴다.
+탐색을 Worker에서 실행한다. 새 요청이 오면 진행 중인 Worker를 종료한다. 반복 판정을 위해 시작 FEN과 진행 전체를 전달한다.
 
 ### src/explain.js
 
-explain은 둔 수의 사실 한 줄과 가장 크게 변한 평가 기준 두 개만 반환한다. judge는 잃은 승률과 이론 여부로 수의 등급을 정한다.
+explain은 둔 수의 사실 한 줄과 가장 크게 변한 평가 기준 두 개만 반환한다. judge는 승률과 평가치의 하락, 차선수, 이론 여부로 수의 등급을 정한다.
 
 ### src/tactics.js
 
@@ -36,7 +36,7 @@ findTactics는 수순을 재생해 전술 이름과 근거를 반환한다. 전�
 
 ### src/openings.js, src/openings.json
 
-json은 tools/openings.js가 만든 수순 트리이므로 직접 고치지 않는다. buildBook이 국면 해시 표로 바꾸고 한국어 이름을 붙인다. searchTable은 탐색이 쓸 점수와 최선수를 정수 배열로 만든다.
+json은 tools/openings.js가 만든 수순 트리이므로 직접 고치지 않는다. buildBook이 국면 해시 표로 바꾸고 한국어 이름을 붙인다. 이름과 등급 표시에만 쓴다.
 
 ### src/graph.js
 

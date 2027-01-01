@@ -1,6 +1,5 @@
 import openings from "./openings.json" with { type: "json" };
 import { Position, uci } from "./position.js";
-import { TABLE_SIZE } from "./search.js";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const FAMILIES = {
@@ -44,59 +43,31 @@ export function koreanName(full) {
 const keyOf = (pos) => pos.h1 + "," + pos.h2;
 
 // 수순이 아니라 국면으로 찾으므로 수 순서가 바뀌어도 이론수로 인식한다.
-// 항목: { name, eco, h1, h2, cp, best, moves: 수 → 그 수를 지나는 이름 있는 수순의 수 }  cp는 둘 차례인 쪽 기준
 export function buildBook(tree = openings) {
   const book = new Map();
   const pos = new Position(START);
   const walk = (node) => {
-    const list = pos.moves();
-    const find = (text) => list.find((m) => uci(m) === text);
     const key = keyOf(pos);
-    let entry = book.get(key);
-    if (!entry) {
-      const [cp, best] = (node.$ || "0 ").split(" ");
-      entry = { name: "", eco: "", h1: pos.h1, h2: pos.h2, cp: pos.side ? -cp : +cp, best: find(best), moves: new Map() };
-      book.set(key, entry);
-    }
+    const entry = book.get(key) || { name: "", eco: "", moves: new Map() };
+    book.set(key, entry);
     if (node._) {
       entry.eco = node._.slice(0, 3);
       entry.name = koreanName(node._.slice(4));
     }
-    let total = node._ ? 1 : 0;
+    let lines = node._ ? 1 : 0;
+    const list = pos.moves();
     for (const text in node) {
-      if (text === "_" || text === "$") continue;
-      pos.make(find(text));
+      if (text === "_") continue;
+      pos.make(list.find((m) => uci(m) === text));
       const below = walk(node[text]);
-      if (find(text) === entry.best) entry.next = book.get(keyOf(pos));
       pos.undo();
       entry.moves.set(text, (entry.moves.get(text) || 0) + below);
-      total += below;
+      lines += below;
     }
-    return total;
+    return lines;
   };
   walk(tree);
   return book;
 }
 
 export const lookup = (book, fen) => book?.get(keyOf(new Position(fen)));
-
-// 기준 엔진은 둘 차례인 쪽을 조금 높게 친다. 최선 수순을 따라 양쪽 차례의 점수를 평균 내 상쇄한다.
-function settled(entry) {
-  const scores = [];
-  for (let e = entry; e?.best && scores.length < 6; e = e.next) scores.push(scores.length % 2 ? -e.cp : e.cp);
-  if (scores.length % 2 && scores.length > 1) scores.pop();
-  return Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
-}
-
-// 탐색이 바로 찾을 수 있도록 평가가 있는 국면을 정수 배열로 만든다. 한 칸은 [해시1, 해시2, 점수, 최선수]다.
-export function searchTable(book) {
-  const table = new Int32Array(TABLE_SIZE * 4);
-  for (const entry of book.values()) {
-    const { h1, h2, cp, best } = entry;
-    if (!best || Math.abs(cp) >= 10000) continue;
-    let slot = h1 & (TABLE_SIZE - 1);
-    while (table[slot * 4 + 3]) slot = (slot + 1) & (TABLE_SIZE - 1);
-    table.set([h1, h2, settled(entry), best], slot * 4);
-  }
-  return table;
-}

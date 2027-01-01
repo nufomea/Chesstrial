@@ -47,29 +47,6 @@ function cutoff(slot, alpha, beta, ply) {
   return flag === EXACT || (flag === LOWER ? v >= beta : v <= alpha) ? v : null;
 }
 
-// 오프닝 표: 기준 엔진으로 미리 읽어 둔 이론 국면의 점수와 최선수. openings.js의 searchTable이 만든다.
-// 시작 국면에만 쓴다. 탐색 도중에 쓰면 우리 평가와 잣대가 섞여 표에 없는 수를 과대평가한다.
-export const TABLE_SIZE = 1 << 14;
-const TABLE_DEPTH = 14;
-let table = null;
-export const setTable = (value) => (table = value);
-
-function probeTable() {
-  if (!table) return -1;
-  let slot = pos.h1 & (TABLE_SIZE - 1);
-  for (; table[slot * 4 + 3]; slot = (slot + 1) & (TABLE_SIZE - 1))
-    if (table[slot * 4] === pos.h1 && table[slot * 4 + 1] === pos.h2) return slot * 4;
-  return -1;
-}
-// 표의 최선수를 이론이 끝날 때까지 따라간다.
-function tableLine() {
-  const line = [];
-  for (let at = probeTable(); at >= 0 && line.length < 12 && pos.make(table[at + 3]); at = probeTable())
-    line.push(table[at + 3]);
-  for (let i = 0; i < line.length; i++) pos.undo();
-  return line;
-}
-
 // 평가는 가장 비싼 계산이므로 따로 기억한다.
 const EVALS = 1 << 17;
 const evalKey1 = new Int32Array(EVALS),
@@ -351,32 +328,16 @@ export function search(position, options = {}) {
   const count = Math.min(lines, pos.legal().length);
   let result = { depth: 0, nodes: 0, lines: [] };
   if (!count) return result;
-
-  // 이론 국면이면 최선수를 이미 안다. 나머지 순위만 짧게 읽고, 최선수보다 높은 점수는 오차로 보고 낮춘다.
-  const at = probeTable();
-  const known = [];
-  if (at >= 0) {
-    const moves = tableLine();
-    known.push({ value: table[at + 2], cp: sign * table[at + 2] || 0, mate: 0, moves: moves.map(uci) });
-    result = { depth: TABLE_DEPTH, nodes: 0, lines: known };
-    onDepth?.(result);
-    if (count === 1) return result;
-    deadline = Date.now() + time * 0.4;
-  }
-  let searched = [];
   try {
     for (let d = 1; d <= depth; d++) {
       const found = [];
-      const excluded = known.length ? [table[at + 3]] : [];
-      for (let i = 0; i < count - known.length; i++) {
-        let value = aspire(d, searched[i]?.raw, excluded);
-        const raw = value;
-        if (known.length) value = Math.min(value, known[0].value);
+      const excluded = [];
+      for (let i = 0; i < count; i++) {
+        const value = aspire(d, result.lines[i]?.value, excluded);
         const moves = [...pv[0]];
         excluded.push(moves[0]);
         const near = Math.abs(value) > NEAR_MATE;
         found.push({
-          raw,
           value,
           cp: near ? sign * Math.sign(value) * 10000 : sign * value || 0,
           mate: near ? sign * Math.sign(value) * Math.ceil((MATE - Math.abs(value)) / 2) : 0,
@@ -384,8 +345,7 @@ export function search(position, options = {}) {
         });
       }
       found.sort((a, b) => sign * (rank(b) - rank(a)));
-      searched = found;
-      result = { depth: known.length ? TABLE_DEPTH : d, nodes, lines: [...known, ...found] };
+      result = { depth: d, nodes, lines: found };
       onDepth?.(result);
       if (found.every((l) => l.mate && Math.abs(l.mate) * 2 <= d)) break;
     }

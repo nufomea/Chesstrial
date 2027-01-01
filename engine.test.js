@@ -4,9 +4,9 @@ import { Chess } from "chess.js";
 import { Position, uci } from "./src/position.js";
 import { evaluate, evaluatePosition } from "./src/evaluate.js";
 import { weights } from "./src/weights.js";
-import { search, setTable, clearTable } from "./src/search.js";
+import { search } from "./src/search.js";
 import { explain, judge } from "./src/explain.js";
-import { buildBook, searchTable, lookup } from "./src/openings.js";
+import { buildBook, lookup } from "./src/openings.js";
 import { findTactics, MEANING } from "./src/tactics.js";
 import { parse, replay } from "./src/record.js";
 
@@ -145,20 +145,40 @@ for (const [pgn, match] of [
     );
   });
 const lines = (...cps) => cps.map((cp, i) => ({ cp, moves: [["a", "b", "c"][i]] }));
+const grade = (...args) => judge(...args).name;
 test("수의 등급은 둔 쪽의 손해로 정한다", () => {
-  const grade = (...args) => judge(...args).name;
   assert.equal(grade("w", "x", lines(0), -400), "큰 실수");
   assert.equal(grade("b", "x", lines(0), -400), "좋은 수");
   assert.equal(grade("b", "x", lines(0), 400), "큰 실수");
-  assert.equal(grade("w", "x", lines(1500), 1200), "좋은 수");
+  assert.equal(grade("w", "x", lines(0), -140), "실수");
+  assert.equal(grade("w", "x", lines(0), -50), "아쉬운 수");
+  assert.equal(grade("w", "x", lines(0), -30), "좋은 수");
 });
-test("강제수는 합법수가 하나뿐일 때 준다", () => {
-  assert.equal(judge("w", "a", lines(50), 50, { forced: true }).name, "강제수");
-  assert.equal(judge("w", "a", lines(50), 50).name, "최선수");
+test("지는 국면에서도 평가치가 크게 떨어지면 실수다", () => {
+  assert.equal(grade("w", "x", lines(-500), -1400), "큰 실수");
+  assert.equal(grade("b", "x", lines(900), 1900), "큰 실수");
+  assert.equal(grade("w", "x", lines(-600), -950), "실수");
+  assert.equal(grade("w", "x", lines(-500), -10000), "큰 실수");
+  assert.equal(grade("w", "x", lines(-2000), -10000), "좋은 수");
 });
-test("이론수는 이론에 있고 큰 실수가 아닐 때 준다", () => {
-  assert.equal(judge("w", "x", lines(50), -20, { book: true }).name, "이론수");
-  assert.equal(judge("w", "x", lines(50), -400, { book: true }).name, "큰 실수");
+test("여전히 이기고 있으면 평가치가 떨어져도 아쉬운 수까지만 준다", () => {
+  assert.equal(grade("w", "x", lines(2000), 1100), "아쉬운 수");
+  assert.equal(grade("w", "x", lines(10000), 1500), "좋은 수");
+  assert.equal(grade("w", "x", lines(10000), 0), "큰 실수");
+});
+test("유일수는 강제수와 교환이 아니면서 차선수가 크게 나쁠 때만 준다", () => {
+  assert.equal(grade("w", "a", lines(50, -200), 50), "유일수");
+  assert.equal(grade("b", "a", lines(-50, 200), -50), "유일수");
+  assert.equal(grade("w", "a", lines(50, 30), 50), "최선수");
+  assert.equal(grade("w", "a", lines(50), 50), "최선수");
+  assert.equal(grade("w", "a", lines(600, 300), 600), "최선수");
+  assert.equal(grade("w", "a", lines(-400, -900), -400), "최선수");
+  assert.equal(grade("w", "a", lines(50, -200), 50, { exchange: true }), "최선수");
+  assert.equal(grade("w", "a", lines(50, -200), 50, { forced: true }), "강제수");
+});
+test("이론에 있는 수는 손해와 상관없이 이론수다", () => {
+  assert.equal(grade("w", "x", lines(50), -400, { book: true }), "이론수");
+  assert.equal(grade("w", "x", undefined, undefined, { book: true, forced: true }), "이론수");
 });
 const book = buildBook();
 const fenOf = (pgn) => replay(parse(pgn), parse(pgn).moves.length).fen();
@@ -168,29 +188,6 @@ test("오프닝 표는 수 순서가 달라도 같은 국면을 찾는다", () =
   assert.ok(at("1. e4 c5").moves.has("g1f3"));
   assert.equal(at("1. d4 Nf6 2. c4 e6 3. Nc3 Bb4").name, at("1. c4 e6 2. Nc3 Nf6 3. d4 Bb4").name);
   assert.equal(at("1. a4 h5 2. h4 a5 3. Ra3"), undefined);
-});
-test("이론 국면의 최선수는 탐색 없이 나오고 나머지 순위는 그보다 높지 않다", () => {
-  clearTable();
-  setTable(searchTable(book));
-  for (const pgn of ["1. e4", "1. e4 e5 2. Nf3", "1. d4 Nf6 2. c4", "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3"]) {
-    const fen = fenOf(pgn);
-    const sign = fen.includes(" w ") ? 1 : -1;
-    const pos = new Position(fen);
-    const one = search(pos, { depth: 30 });
-    assert.equal(one.nodes, 0);
-    const { lines } = search(pos, { depth: 6, lines: 3 });
-    assert.equal(lines[0].moves[0], one.lines[0].moves[0]);
-    assert.equal(new Set(lines.map((l) => l.moves[0])).size, 3);
-    assert.ok(lines.every((l) => sign * l.cp <= sign * lines[0].cp));
-    for (const line of lines) {
-      const game = new Chess(fen);
-      for (const move of line.moves) game.move(move);
-    }
-    assert.equal(pos.stack.length, 0);
-  }
-  const outside = search(new Position(fenOf("1. a4 h5 2. h4 a5 3. Ra3")), { depth: 3 });
-  assert.equal(outside.depth, 3);
-  setTable(null);
 });
 test("교환 평가(SEE)", () => {
   const see = (fen, text) => {

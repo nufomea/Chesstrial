@@ -328,6 +328,9 @@ i.black {
 .badge.book {
   background: #f3e3c3;
 }
+.badge.only {
+  background: var(--arrow);
+}
 .badge.forced {
   background: var(--soft);
 }
@@ -348,6 +351,9 @@ i.black {
 }
 .chip.book {
   background: #fbf1dc;
+}
+.chip.only {
+  background: #e2eefc;
 }
 .chip.forced {
   background: #eef0f3;
