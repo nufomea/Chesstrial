@@ -8,11 +8,11 @@ export const winChance = (cp) => 100 / (1 + Math.exp(-WIN_SLOPE * cp));
 // 수를 두기 전후의 엔진 점수(백 기준)로 둔 쪽이 잃은 승률을 등급으로 바꾼다.
 export function judge(color, before, after, isBest) {
   const loss = (winChance(before) - winChance(after)) * (color === "w" ? 1 : -1);
-  if (isBest) return { name: "최선수", mark: "", loss: 0 };
-  if (loss >= 15) return { name: "큰 실수", mark: "??", loss };
-  if (loss >= 10) return { name: "실수", mark: "?", loss };
-  if (loss >= 5) return { name: "아쉬운 수", mark: "", loss };
-  return { name: "좋은 수", mark: "", loss };
+  if (isBest) return { name: "최선수", kind: "best", mark: "★", loss: 0 };
+  if (loss >= 15) return { name: "큰 실수", kind: "blunder", mark: "??", loss };
+  if (loss >= 10) return { name: "실수", kind: "mistake", mark: "?", loss };
+  if (loss >= 5) return { name: "아쉬운 수", kind: "slip", mark: "?!", loss };
+  return { name: "좋은 수", kind: "good", mark: "✓", loss };
 }
 
 // 항목 점수를 가장 크게 바꾼 근거 하나를 고른다.

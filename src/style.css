@@ -1,8 +1,13 @@
 :root {
-  --white-side: #257de0;
-  --black-side: #f47230;
-  --bad: #dc3c3d;
-  --ink: #183c35;
+  --white-side: #00a884;
+  --black-side: #6a4ce2;
+  --mistake: #ffb020;
+  --blunder: #e5484d;
+  --good: #1b8058;
+  --arrow: #257de0;
+  --ink: #2f3542;
+  --soft: #666d7a;
+  --line: #f0e6d6;
 }
 * {
   box-sizing: border-box;
@@ -11,8 +16,8 @@ body {
   margin: auto;
   max-width: 1120px;
   padding: 0 4%;
-  background: #f5f5ee;
-  color: #183c35;
+  background: #fff6e6;
+  color: var(--ink);
   font:
     15px "Noto Sans KR Variable",
     sans-serif;
@@ -26,47 +31,55 @@ nav {
   justify-content: space-between;
 }
 header {
-  padding: 20px 0;
-  border-bottom: 1px solid #ccd6cf;
+  padding: 18px 0 0;
 }
 strong {
-  font: bold 28px Georgia;
+  font: 28px Jua, sans-serif;
   margin-right: auto;
+}
+strong span {
+  font-family: "DejaVu Sans", serif;
+  color: var(--good);
 }
 button {
   font: inherit;
   font-size: 14px;
+  font-weight: 600;
   border: none;
-  border-radius: 8px;
+  border-radius: 14px;
   color: inherit;
-  background: #e4ebe5;
-  padding: 9px 13px;
+  background: white;
+  box-shadow: 0 3px 0 #e6d9c3;
+  padding: 9px 14px;
   cursor: pointer;
+}
+button:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #e6d9c3;
 }
 button:disabled {
   opacity: 0.45;
 }
 #load,
-#import,
-.active,
-button:enabled:hover {
-  background: #14574a;
+#import {
+  background: var(--good);
   color: white;
+  box-shadow: 0 3px 0 #126040;
 }
 main {
   display: grid;
   grid-template-columns: 1.55fr 1fr;
   gap: 4%;
-  margin: 32px auto;
+  margin: 24px auto;
 }
 h2 {
-  font-size: 19px;
+  font: 20px Jua, sans-serif;
   margin: 0;
 }
 #board {
   display: grid;
   grid-template-columns: repeat(8, 1fr);
-  border-radius: 12px;
+  border-radius: 16px;
   overflow: hidden;
   container-type: inline-size;
 }
@@ -75,27 +88,29 @@ h2 {
   position: relative;
   aspect-ratio: 1;
   border-radius: 0;
+  box-shadow: none;
+  transform: none;
   display: grid;
   place-items: center;
   font: bold 1.75cqw sans-serif;
 }
 .dark {
-  background: #669582;
-  color: white;
+  background: #8cc5a2;
+  color: #2c5a41;
 }
 .light {
-  background: #e6ead2;
+  background: #fdf3d8;
+  color: #2c5a41;
 }
 #board .recent {
-  background: #cbcd79;
-  color: #334;
+  background: #ffd966;
 }
 #board .selected {
   background: #f2bd60;
 }
 #board button:hover {
   box-shadow: inset 0 0 0 3px #e5ae47;
-  background-color: #acc597;
+  
 }
 #board span {
   font:
@@ -125,7 +140,7 @@ h2 {
 #board button.target:after {
   content: "";
   inset: 33%;
-  background: #174a4288;
+  background: #2f354266;
   border-radius: 100%;
 }
 #board button.target:has(span):after {
@@ -136,14 +151,21 @@ h2 {
 nav,
 article,
 dialog {
-  border: 1px solid #dce2db;
+  border: none;
   background: white;
   padding: 20px;
-  border-radius: 14px;
+  border-radius: 22px;
+  box-shadow: 0 4px 0 #f0e2ca;
   color: inherit;
 }
 nav {
   padding: 10px;
+}
+nav button,
+.pv button,
+#cancel,
+#promotion button {
+  background: #fff6e6;
 }
 article {
   margin-bottom: 16px;
@@ -163,19 +185,19 @@ section article {
   inset: 0;
   width: 100%;
   pointer-events: none;
-  fill: var(--white-side);
+  fill: var(--arrow);
   opacity: 0.72;
 }
 #score {
-  font-size: 24px;
+  font: 28px Jua, sans-serif;
 }
 #gauge {
-  height: 12px;
-  margin-top: 10px;
-  border: 1px solid #1f2f2b;
-  border-radius: 6px;
+  height: 16px;
+  margin-top: 8px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
   overflow: hidden;
-  background: #1f2f2b;
+  background: var(--ink);
 }
 #gauge i {
   display: block;
@@ -196,16 +218,16 @@ section article {
 }
 #graph text {
   font-size: 11px;
-  fill: #53675e;
+  fill: var(--soft);
 }
 #graph line {
-  stroke: #e3e8e3;
+  stroke: var(--line);
 }
 #graph .axis {
-  stroke: #aebbb2;
+  stroke: #cdbfa8;
 }
 #graph .cross {
-  stroke: #53675e;
+  stroke: var(--soft);
 }
 #graph .area {
   opacity: 0.25;
@@ -222,15 +244,20 @@ section article {
   stroke-width: 2;
   stroke-linejoin: round;
 }
-#graph .bad,
-#graph .now {
-  fill: var(--bad);
+#graph circle {
   stroke: white;
   stroke-width: 2;
-  paint-order: stroke;
+}
+#graph .mistake {
+  fill: var(--mistake);
+}
+#graph .blunder {
+  fill: var(--blunder);
 }
 #graph .now {
-  fill: var(--ink);
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.5;
 }
 #tip {
   position: absolute;
@@ -261,9 +288,60 @@ i.white {
 i.black {
   background: var(--black-side);
 }
-.legend .bad {
-  background: var(--bad);
-  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+.legend .mistake,
+.legend .blunder {
+  border-radius: 50%;
+  background: var(--mistake);
+}
+.legend .blunder {
+  background: var(--blunder);
+}
+.badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font: 800 11px/1 sans-serif;
+  color: white;
+  background: var(--good);
+}
+.badge.slip,
+.badge.mistake {
+  background: var(--mistake);
+  color: var(--ink);
+}
+.badge.blunder {
+  background: var(--blunder);
+}
+#board .badge {
+  position: absolute;
+  z-index: 1;
+  top: 3%;
+  right: 3%;
+  width: 34%;
+  height: 34%;
+  font-size: 2.3cqw;
+  box-shadow: 0 0 0 2px white;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+  padding: 4px 12px 4px 5px;
+  border-radius: 99px;
+  font-size: 15px;
+  vertical-align: middle;
+  background: #e3f4ea;
+}
+.chip.slip,
+.chip.mistake {
+  background: #fff0cf;
+}
+.chip.blunder {
+  background: #fde4e4;
 }
 .pv {
   display: grid;
@@ -271,7 +349,7 @@ i.black {
   align-items: center;
   gap: 8px;
   padding: 7px 0;
-  border-top: 1px solid #eee;
+  border-top: 1px solid var(--line);
 }
 #lines .pv:first-child {
   border: none;
@@ -281,12 +359,13 @@ i.black {
 }
 .pv span {
   font-size: 13px;
-  color: #53675e;
+  color: var(--soft);
   line-height: 1.5;
 }
 .pv:first-child button {
-  background: #14574a;
+  background: var(--arrow);
   color: white;
+  box-shadow: 0 3px 0 #1757ac;
 }
 .ends {
   display: flex;
@@ -314,7 +393,7 @@ summary b {
 .track {
   position: relative;
   height: 14px;
-  background: linear-gradient(#aebbb2, #aebbb2) center / 1px 100% no-repeat;
+  background: linear-gradient(#cdbfa8, #cdbfa8) center / 1px 100% no-repeat;
 }
 .bar {
   position: absolute;
@@ -329,14 +408,14 @@ summary b {
   border-radius: 4px 0 0 4px;
 }
 details {
-  border-top: 1px solid #eee;
+  border-top: 1px solid var(--line);
   font-size: 13px;
 }
 p,
 details,
 #history,
 small {
-  color: #53675e;
+  color: var(--soft);
 }
 p {
   margin: 8px 0;
@@ -349,29 +428,67 @@ details p {
   font-size: 17px;
 }
 #history {
-  margin-top: 12px;
   position: relative;
-  max-height: 140px;
+  max-height: 300px;
   overflow: auto;
 }
+.turn {
+  display: grid;
+  grid-template-columns: 30px 1fr 1fr;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+}
+#history .turn:nth-child(even) {
+  background: #fffaf0;
+  border-radius: 10px;
+}
+.turn > span {
+  padding-left: 10px;
+  color: var(--soft);
+  font-size: 13px;
+}
+.turn > span:first-child {
+  padding: 0;
+  text-align: center;
+}
+#sides {
+  margin-top: 10px;
+  border-bottom: 2px solid var(--line);
+}
+#sides[hidden] {
+  display: none;
+}
 #history button {
-  margin: 2px;
-  padding: 6px 9px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: none;
+  box-shadow: none;
 }
 #history small {
-  margin-left: 5px;
-  font-size: 11px;
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
-#history .active small,
-#history button:hover small {
-  color: inherit;
+#history button:hover {
+  background: #fff0cf;
+}
+#history .active,
+#history .active:hover {
+  background: #ffe08a;
 }
 textarea {
   width: 100%;
   height: 160px;
 }
 dialog::backdrop {
-  background: #122c2699;
+  background: #2f354299;
 }
 @media (max-width: 760px) {
   main {
@@ -382,7 +499,7 @@ dialog::backdrop {
     margin-top: 16px;
   }
   strong {
-    font-size: 21px;
+    font-size: 23px;
   }
   button {
     padding: 8px;

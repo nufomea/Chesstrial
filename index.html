@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <meta name="theme-color" content="#14574a" />
+    <meta name="theme-color" content="#fff6e6" />
     <title>Chesstrial · 분석 보드</title>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.png" />
@@ -12,7 +12,7 @@
   </head>
   <body>
     <header>
-      <strong>♞ Chesstrial</strong><button id="reset">↺ 새 판</button
+      <strong><span>♞</span> Chesstrial</strong><button id="reset">↺ 새 판</button
       ><button id="load">기보 불러오기</button>
     </header>
     <main>
@@ -43,7 +43,8 @@
           <small class="legend">
             <span><i class="white"></i>백 유리</span>
             <span><i class="black"></i>흑 유리</span>
-            <span><i class="bad"></i>실수</span>
+            <span><i class="mistake"></i>실수</span>
+            <span><i class="blunder"></i>큰 실수</span>
           </small>
         </article>
       </section>
@@ -69,6 +70,7 @@
         </article>
         <article>
           <h2>기보</h2>
+          <div id="sides" class="turn"><span></span><span>백</span><span>흑</span></div>
           <div id="history"></div>
         </article>
       </aside>

@@ -1,4 +1,5 @@
 import "@fontsource-variable/noto-sans-kr";
+import "@fontsource/jua";
 import { Chess } from "chess.js";
 import { parse, replay } from "./record.js";
 import { evaluate, score } from "./evaluate.js";
@@ -9,7 +10,7 @@ import { Graph } from "./graph.js";
 const $ = (selector) => document.querySelector(selector);
 const glyph = { p: "♟", n: "♞", b: "♝", r: "♜", q: "♛", k: "♚" };
 const FOCUS = { time: 5000, lines: 3 }; // 보고 있는 국면
-const REVIEW = { time: 250, lines: 1 }; // 그래프용 나머지 국면
+const REVIEW = { time: 400, lines: 1 }; // 그래프용 나머지 국면
 const LINE_LENGTH = 8;
 
 let record = { start: new Chess().fen(), moves: [] };
@@ -37,6 +38,13 @@ function element(tag, className, content) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (content !== undefined) node.textContent = content;
+  return node;
+}
+
+const isError = (grade) => grade?.kind === "mistake" || grade?.kind === "blunder";
+function badge(grade) {
+  const node = element("i", "badge " + grade.kind, grade.mark);
+  node.ariaLabel = grade.name;
   return node;
 }
 
@@ -92,6 +100,7 @@ function board() {
     if (last && [last.from, last.to].includes(square)) btn.classList.add("recent");
     if (selected === square) btn.classList.add("selected");
     if (targets.some((m) => m.to === square)) btn.classList.add("target");
+    btn.dataset.square = square;
     btn.dataset.rank = file === "a" ? rank : "";
     btn.dataset.file = rank === 1 ? file : "";
     if (piece) btn.append(element("span", piece.color, glyph[piece.type] + "\uFE0E"));
@@ -110,9 +119,10 @@ function finished(g) {
   return { depth: 0, done: true, lines: [{ cp, mate: 0, moves: [] }], over: mated ? "메이트" : "무승부" };
 }
 
+// 계산 중에는 더 깊은 기존 결과를 지키고, 세 수순 계산이 끝나면 항상 교체한다.
 function store(key, result) {
   const old = cache.get(key);
-  if (!result.lines.length || (old && old.depth > result.depth)) return;
+  if (!result.lines.length || (!result.complete && old?.depth > result.depth)) return;
   cache.set(key, result);
 }
 
@@ -130,13 +140,14 @@ function analyze() {
   reviewNext();
 }
 
-// 그래프의 빈 자리를 차례로 채운다. 진행이 바뀌면 남은 결과는 버려진다.
+// 그래프의 빈 자리를 뒤에서부터 채운다. 뒤 국면을 읽은 전치표가 앞 국면의 판단을 돕는다.
+// 진행이 바뀌면 남은 결과는 버려진다.
 function reviewNext() {
   if (review.busy) {
     if (review.key && uciLine().startsWith(review.key)) return;
     review.stop();
   }
-  for (let n = 0; n <= record.moves.length; n++) {
+  for (let n = record.moves.length; n >= 0; n--) {
     const key = keyOf(n);
     if (cache.has(key) || n === index) continue;
     const over = n === record.moves.length && finished(replay(record, n));
@@ -214,17 +225,23 @@ function showEngine() {
   // 이번 수
   const move = record.moves[index - 1];
   const grade = verdict(index);
-  $("#heading").textContent = move
-    ? numbered(move, true) + (grade ? " · " + grade.name : "")
-    : "첫 수를 두어 보세요";
-  const notes = move ? [...data.notes] : ["기물을 누르고 표시된 칸을 누르세요. 화살표가 최선수입니다."];
+  $("#heading").textContent = move ? numbered(move, true) : "첫 수를 두어 보세요!";
+  if (grade) {
+    const chip = element("span", "chip " + grade.kind);
+    chip.append(badge(grade), grade.name);
+    $("#heading").append(chip);
+  }
+  $("#board .badge")?.remove();
+  if (isError(grade)) $(`#board [data-square=${move.to}]`).append(badge(grade));
+  const notes = move ? [...data.notes] : ["기물을 누르고 표시된 칸을 누르면 돼요. 화살표가 최선수예요."];
   if (grade?.loss >= 5) {
     const best = new Chess(move.before).move(grade.before.moves[0]);
-    notes.unshift(`${best.san}가 더 좋았습니다 (${text(grade.before)} → ${value})`);
+    notes.unshift(`${best.san}가 더 좋았어요 (${text(grade.before)} → ${value})`);
   }
   $("#notes").replaceChildren(...notes.map((n) => element("p", "", n)));
 
   // 그래프와 기보 표시
+  const cells = $("#history").querySelectorAll("button");
   const points = [];
   let ready = 0;
   for (let n = 0; n <= record.moves.length; n++) {
@@ -241,12 +258,13 @@ function showEngine() {
       cp: entry.lines[0].cp,
       text: shown,
       label: m ? numbered(m, true) + (g ? " · " + g.name : "") : "시작",
-      bad: !!g?.mark,
+      error: isError(g) ? g.kind : "",
     });
-    const btn = $("#history").children[n - 1];
-    if (m && btn) {
-      btn.firstChild.textContent = numbered(m, n === 1) + (g?.mark || "");
-      btn.lastChild.textContent = shown;
+    const cell = cells[n - 1];
+    if (cell) {
+      cell.querySelector(".badge")?.remove();
+      if (isError(g)) cell.children[0].after(badge(g));
+      cell.lastChild.textContent = shown;
     }
   }
   graph.update(points, index);
@@ -319,6 +337,30 @@ function material(row) {
   return list.length ? list : ["양쪽이 같습니다"];
 }
 
+// 한 줄에 번호, 백의 수, 흑의 수를 놓는다.
+function showHistory() {
+  const history = $("#history");
+  history.replaceChildren();
+  $("#sides").hidden = !record.moves.length;
+  if (!record.moves.length) history.append(element("p", "", "아직 둔 수가 없어요."));
+  let row;
+  record.moves.forEach((m, i) => {
+    if (m.color === "w" || !i) {
+      row = element("div", "turn");
+      row.append(element("span", "", m.before.split(" ")[5]));
+      if (m.color === "b") row.append(element("span", "", "…"));
+      history.append(row);
+    }
+    const btn = element("button", i === index - 1 ? "active" : "");
+    if (i === index - 1) btn.ariaCurrent = "true";
+    btn.append(element("span", "", m.san), element("small", "", ""));
+    btn.onclick = () => go(i + 1);
+    row.append(btn);
+  });
+  const active = history.querySelector(".active");
+  history.scrollTop = active ? active.offsetTop - history.clientHeight / 2 : 0;
+}
+
 function go(n) {
   index = n;
   selected = null;
@@ -332,15 +374,7 @@ function go(n) {
   $("#position").textContent = n + " / " + record.moves.length;
   $("#first").disabled = $("#prev").disabled = !n;
   $("#last").disabled = $("#next").disabled = n === record.moves.length;
-  const history = $("#history");
-  history.textContent = record.moves.length ? "" : "아직 둔 수가 없습니다.";
-  record.moves.forEach((m, i) => {
-    const btn = element("button", i === n - 1 ? "active" : "");
-    btn.append(element("span", "", numbered(m, !i)), element("small", "", ""));
-    btn.onclick = () => go(i + 1);
-    history.append(btn);
-  });
-  history.scrollTop = history.querySelector(".active")?.offsetTop || 0;
+  showHistory();
   analyze();
   showEngine();
 }

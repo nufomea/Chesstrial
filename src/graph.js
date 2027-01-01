@@ -12,7 +12,7 @@ function make(tag, attributes, parent) {
   return node;
 }
 
-// 수순별 평가 그래프. points[i]는 i번째 반수 뒤의 { cp, text, label, bad } 또는 분석 전이면 null.
+// 수순별 평가 그래프. points[i]는 i번째 반수 뒤의 { cp, text, label, error } 또는 분석 전이면 null.
 export class Graph {
   constructor(svg, tip, onSelect) {
     Object.assign(this, { svg, tip, points: [null], index: 0 });
@@ -94,13 +94,12 @@ export class Graph {
     }
     this.cross = make("line", { y1: PAD.top, y2: HEIGHT - PAD.bottom, class: "cross", visibility: "hidden" }, svg);
     points.forEach((p, i) => {
-      if (!p?.bad) return;
-      const x = this.x(i),
-        y = this.y(p.cp);
-      make("path", { d: `M${x} ${y - 6}l6 10h-12z`, class: "bad" }, svg);
+      if (!p?.error) return;
+      const r = p.error === "blunder" ? 6 : 4.5;
+      make("circle", { cx: this.x(i), cy: this.y(p.cp), r, class: p.error }, svg);
     });
     const now = points[this.index];
-    if (now) make("circle", { cx: this.x(this.index), cy: this.y(now.cp), r: 5, class: "now" }, svg);
+    if (now) make("circle", { cx: this.x(this.index), cy: this.y(now.cp), r: 9, class: "now" }, svg);
     for (const [i, anchor] of [[0, "start"], [points.length - 1, "end"]])
       if (i || !anchor.startsWith("e"))
         make("text", { x: this.x(i), y: HEIGHT - 4, "text-anchor": anchor }, svg).textContent =
