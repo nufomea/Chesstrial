@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@fontsource-variable/noto-sans-kr": "6.0.2",
+    "@fontsource/jua": "^6.0.1",
     "chess.js": "1.4.0",
     "vite": "8.4.6"
   }
