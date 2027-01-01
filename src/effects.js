@@ -1,0 +1,302 @@
+// 보드 위 캔버스에 그리는 효과. 모든 효과는 조각(particle)의 목록이다.
+// 길이 단위는 보드 한 칸, 시간 단위는 초이며 (0, 0)은 보드의 왼쪽 위다.
+const MARGIN = 0.4; // 캔버스가 보드 밖으로 나가는 비율. board.css의 .effects와 같아야 한다.
+const SPRITE = 200;
+const random = (from, to) => from + Math.random() * (to - from);
+
+export class Effects {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.context = canvas.getContext("2d");
+    this.particles = [];
+  }
+  clear() {
+    this.particles = [];
+  }
+  add(list) {
+    this.particles.push(...list);
+    if (!this.running) {
+      this.running = true;
+      this.last = performance.now();
+      requestAnimationFrame((now) => this.frame(now));
+    }
+  }
+  frame(now) {
+    const { canvas, context: c } = this;
+    const dt = Math.min(0.04, Math.max(0, now - this.last) / 1000);
+    this.last = now;
+    const ratio = Math.min(devicePixelRatio || 1, 2);
+    const width = Math.round(canvas.clientWidth * ratio);
+    if (canvas.width !== width) canvas.width = canvas.height = width;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, width, width);
+    const unit = width / (8 * (1 + 2 * MARGIN));
+    this.particles = this.particles.filter((p) => {
+      p.age = (p.age ?? -(p.delay || 0)) + dt;
+      if (p.age > p.life) return false;
+      if (p.age < 0 && !p.hold) return true;
+      if (p.age > 0) {
+        p.vx *= 1 - (p.drag || 0) * dt;
+        p.vy = p.vy * (1 - (p.drag || 0) * dt) + (p.gravity || 0) * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.angle = (p.angle || 0) + (p.spin || 0) * dt;
+        if (p.wind) {
+          // 바람은 점점 세지고, 알갱이마다 다르게 일렁인다.
+          p.vx += p.wind * dt;
+          p.vy += Math.sin(p.age * 7 + p.phase) * 5 * dt;
+        }
+      }
+      const t = Math.max(0, p.age / p.life);
+      const size = (p.size ?? 1) * (1 + (p.grow || 0) * t);
+      const s = unit * size;
+      const cos = Math.cos(p.angle || 0) * s,
+        sin = Math.sin(p.angle || 0) * s;
+      c.setTransform(cos, sin, -sin, cos, (p.x + 8 * MARGIN) * unit, (p.y + 8 * MARGIN) * unit);
+      c.globalAlpha = (p.alpha ?? 1) * Math.min(1, (1 - t) / (p.fade ?? 0.4));
+      c.globalCompositeOperation = p.glow ? "lighter" : "source-over";
+      if (p.tile && p.age <= 0) c.drawImage(p.image, ...p.tile, -0.52, -0.52, 1.04, 1.04);
+      else if (p.tile) {
+        // 떨어져 나온 조각은 모래 알갱이로 줄어든다.
+        const grain = Math.max(0.55, 1 - p.age * 3);
+        c.fillStyle = p.color;
+        c.fillRect(-grain / 2, -grain / 2, grain, grain);
+      } else if (p.image) c.drawImage(p.image, p.left ?? -0.5, p.top ?? -0.5, p.width ?? 1, p.height ?? 1);
+      else if (p.ring) {
+        c.strokeStyle = p.color;
+        c.lineWidth = 0.09 * (1 - t);
+        c.beginPath();
+        c.arc(0, 0, 0.5, 0, 7);
+        c.stroke();
+      } else {
+        c.fillStyle = p.color;
+        c.beginPath();
+        if (p.streak) c.ellipse(0, 0, 0.9, 0.05 * (1 - t), 0, 0, 7);
+        else c.arc(0, 0, 0.5, 0, 7);
+        c.fill();
+      }
+      return true;
+    });
+    if (this.particles.length) requestAnimationFrame((next) => this.frame(next));
+    else {
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.clearRect(0, 0, width, width);
+      this.running = false;
+    }
+  }
+}
+
+/* ---- 기물을 조각으로 자르기 ---- */
+
+// 꼭짓점 목록 모양대로 오려 낸 조각. 좌표는 기물 그림 안의 0~1이다.
+function cut(image, points) {
+  const xs = points.map((p) => p[0]),
+    ys = points.map((p) => p[1]);
+  const left = Math.min(...xs),
+    top = Math.min(...ys),
+    width = Math.max(...xs) - left,
+    height = Math.max(...ys) - top;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(width * SPRITE);
+  canvas.height = Math.ceil(height * SPRITE);
+  const c = canvas.getContext("2d");
+  c.translate(-left * SPRITE, -top * SPRITE);
+  c.beginPath();
+  for (const [x, y] of points) c.lineTo(x * SPRITE, y * SPRITE);
+  c.clip();
+  c.drawImage(image, 0, 0, SPRITE, SPRITE);
+  return {
+    image: canvas,
+    width,
+    height,
+    left: -width / 2,
+    top: -height / 2,
+    dx: left + width / 2 - 0.5,
+    dy: top + height / 2 - 0.5,
+  };
+}
+// 격자점을 흔들어 불규칙한 사각 조각으로 나눈다.
+const pieces = new Map();
+function pieceShards(image, n) {
+  const key = n + image.src;
+  if (pieces.has(key)) return pieces.get(key);
+  const point = (i, j) => [
+    (i + (i % n ? random(-0.34, 0.34) : 0)) / n,
+    (j + (j % n ? random(-0.34, 0.34) : 0)) / n,
+  ];
+  const grid = Array.from({ length: n + 1 }, (_, j) => Array.from({ length: n + 1 }, (_, i) => point(i, j)));
+  const list = [];
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++)
+      list.push(cut(image, [grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]]));
+  const visible = list.filter(({ image: c }) =>
+    c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some((v, k) => k % 4 === 3 && v > 90),
+  );
+  if (pieces.size > 60) pieces.clear();
+  pieces.set(key, visible);
+  return visible;
+}
+
+// 기물을 작은 네모 타일로 나누고, 타일마다 원래 색에 모래색을 섞은 알갱이 색을 구한다.
+const sands = new Map();
+function grains(image, n) {
+  const key = n + image.src;
+  if (sands.has(key)) return sands.get(key);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = SPRITE;
+  const c = canvas.getContext("2d", { willReadFrequently: true });
+  c.drawImage(image, 0, 0, SPRITE, SPRITE);
+  const { data } = c.getImageData(0, 0, SPRITE, SPRITE);
+  const size = SPRITE / n;
+  const list = [];
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const k = 4 * (Math.floor((j + 0.5) * size) * SPRITE + Math.floor((i + 0.5) * size));
+      if (data[k + 3] < 60) continue;
+      const mix = (v, sand) => Math.round(v * 0.6 + sand * 0.4);
+      list.push({
+        image: canvas,
+        tile: [i * size, j * size, size, size],
+        color: `rgb(${mix(data[k], 226)} ${mix(data[k + 1], 190)} ${mix(data[k + 2], 128)})`,
+        dx: (i + 0.5) / n - 0.5,
+        dy: (j + 0.5) / n - 0.5,
+        size: 1 / n,
+      });
+    }
+  if (sands.size > 60) sands.clear();
+  sands.set(key, list);
+  return list;
+}
+
+/* ---- 효과 ---- */
+
+// (x, y)는 기물 중심, (dx, dy)는 맞은 방향의 단위 벡터다.
+export const EFFECTS = {
+  none: () => [],
+
+  shatter(image, x, y, dx, dy) {
+    const list = pieceShards(image, 5).map((s) => ({
+      ...s,
+      x: x + s.dx,
+      y: y + s.dy,
+      vx: s.dx * random(4, 9) + dx * random(1, 4),
+      vy: s.dy * random(4, 8) + dy * random(1, 3) - random(1, 3.5),
+      gravity: 13,
+      spin: random(-11, 11),
+      life: random(0.75, 1.25),
+      grow: random(0, 1.1),
+    }));
+    for (let i = 0; i < 14; i++) list.push(dust(x, y + 0.2, dx, dy));
+    for (let i = 0; i < 12; i++)
+      list.push({
+        color: i % 2 ? "#ffffff" : "#ffd27a", glow: true, x, y,
+        vx: random(-5, 5) + dx * 2, vy: random(-5, 2) + dy * 2, gravity: 8,
+        size: random(0.04, 0.1), life: random(0.3, 0.7),
+      });
+    list.push(ring(x, y, "#ffffff"));
+    return list;
+  },
+
+  fly(image, x, y, dx, dy) {
+    const side = Math.sign(dx) || (Math.random() < 0.5 ? -1 : 1);
+    const list = [
+      {
+        image, x, y,
+        vx: dx * 7 + side * 1.2,
+        vy: dy * 4 - 6.5,
+        gravity: 13,
+        spin: side * random(11, 16),
+        grow: 1.1,
+        life: 1.15,
+        fade: 0.25,
+      },
+      ring(x, y, "#ffe9a8"),
+    ];
+    for (let i = 0; i < 12; i++) list.push(dust(x, y + 0.3, dx, dy));
+    for (let i = 0; i < 6; i++)
+      list.push({
+        color: "#fff3c4", streak: true, glow: true, x, y,
+        angle: Math.atan2(dy, dx) + random(-0.5, 0.5),
+        vx: dx * random(3, 8), vy: dy * random(3, 8) - 1,
+        size: random(0.3, 0.8), life: random(0.2, 0.4),
+      });
+    return list;
+  },
+
+  slash(image, x, y) {
+    const lean = Math.random() < 0.5 ? 1 : -1;
+    const [a, b] = lean > 0 ? [0.72, 0.3] : [0.3, 0.72];
+    const halves = [cut(image, [[0, 0], [1, 0], [1, b], [0, a]]), cut(image, [[0, a], [1, b], [1, 1], [0, 1]])];
+    const list = halves.map((s, i) => ({
+      ...s,
+      x: x + s.dx,
+      y: y + s.dy,
+      hold: true,
+      delay: 0.12,
+      vx: (i ? -lean : lean) * 1.3,
+      vy: i ? 0.5 : -1.6,
+      gravity: i ? 1.5 : 6.5,
+      spin: (i ? -0.5 : 1.6) * lean,
+      life: 0.95,
+      fade: 0.5,
+    }));
+    const angle = Math.atan2(b - a, 1);
+    for (const [size, color] of [[1.5, "#8fe3ff"], [1.25, "#ffffff"]])
+      list.push({ color, streak: true, glow: true, x, y, vx: 0, vy: 0, angle, size, grow: 0.6, life: 0.34, fade: 0.6 });
+    for (let i = 0; i < 16; i++) {
+      const along = random(-0.45, 0.45);
+      list.push({
+        color: i % 2 ? "#ffffff" : "#ffd27a", glow: true, delay: 0.06,
+        x: x + along, y: y + along * (b - a),
+        vx: random(-3, 3), vy: random(-4, 1), gravity: 9,
+        size: random(0.03, 0.08), life: random(0.3, 0.6),
+      });
+    }
+    return list;
+  },
+
+  burn(image, x, y) {
+    const list = [];
+    for (const s of pieceShards(image, 7)) {
+      const delay = (0.5 - s.dy) * 0.55 + random(0, 0.16);
+      const at = { x: x + s.dx, y: y + s.dy };
+      list.push({
+        ...s, ...at, hold: true, delay,
+        vx: random(-0.5, 0.5), vy: random(-1.6, -0.5), gravity: -1.5,
+        spin: random(-3, 3), grow: -0.85, life: random(0.45, 0.8), fade: 0.9,
+      });
+      for (let i = 0; i < 2; i++)
+        list.push({
+          color: ["#ff5a1f", "#ff9d2e", "#ffd76a"][Math.floor(Math.random() * 3)], glow: true, delay: Math.max(0, delay - 0.05),
+          ...at, vx: random(-0.6, 0.6), vy: random(-2.4, -0.7), drag: 0.8,
+          size: random(0.05, 0.2), grow: -0.8, alpha: 0.75, life: random(0.35, 0.8), fade: 0.8,
+        });
+    }
+    return list;
+  },
+
+  // 바람을 맞는 쪽부터 깎여 나가며 흩날린다.
+  sand(image, x, y, dx) {
+    const side = dx < 0 ? -1 : 1;
+    return grains(image, 20).map((g) => ({
+      ...g,
+      x: x + g.dx,
+      y: y + g.dy,
+      hold: true,
+      delay: (0.5 + g.dx * side) * 0.45 + (0.5 + g.dy) * 0.35 + random(0, 0.14),
+      vx: side * random(0.2, 0.9),
+      vy: random(-0.9, 0.1),
+      wind: side * random(1.5, 5),
+      phase: random(0, 7),
+      spin: random(-6, 6),
+      life: random(0.9, 1.7),
+      fade: 0.45,
+    }));
+  },
+};
+const dust = (x, y, dx, dy) => ({
+  color: "#cfc6b8", x, y,
+  vx: random(-2.4, 2.4) + dx, vy: random(-1.6, 0.6) + dy, drag: 3,
+  size: random(0.08, 0.26), grow: 1.8, alpha: 0.4, life: random(0.35, 0.7), fade: 1,
+});
+const ring = (x, y, color) => ({ ring: true, color, glow: true, x, y, vx: 0, vy: 0, size: 0.5, grow: 3.2, alpha: 0.8, life: 0.35, fade: 1 });

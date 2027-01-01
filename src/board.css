@@ -1,0 +1,220 @@
+/* 보드 테마. 견본에서도 쓰므로 data-board가 붙은 어디에나 적용된다. */
+[data-board="walnut"] {
+  --light: #e3bf8b;
+  --dark: #8a5430;
+  --rim: linear-gradient(135deg, #5d351b, #2f190b 50%, #54301a);
+  --grain: repeating-linear-gradient(94deg, #0000 0 5px, #4a260d1c 6px 7px, #0000 9px 13px, #fff2 14px 15px);
+  --mark: #ffd34d;
+  --glow: #40280f;
+}
+[data-board="marble"] {
+  --light: #f1efea;
+  --dark: #77808c;
+  --rim: linear-gradient(135deg, #c9a860, #6d5524 45%, #d8bb78);
+  --grain: linear-gradient(118deg, #0000 42%, #5b646f30 45%, #0000 49% 66%, #ffffff50 69%, #0000 73%), linear-gradient(28deg, #0000 55%, #5b646f24 58%, #0000 62%);
+  --mark: #e0b23f;
+  --glow: #2c3340;
+}
+[data-board="midnight"] {
+  --light: #8d9fd0;
+  --dark: #34406f;
+  --rim: linear-gradient(135deg, #4a5796, #141a36 50%, #3d4984);
+  --grain: linear-gradient(145deg, #ffffff2e, #0000 45%, #0000002e);
+  --mark: #7ce0ff;
+  --glow: #232c66;
+}
+[data-board="neon"] {
+  --light: #1e2440;
+  --dark: #0c0f1f;
+  --rim: linear-gradient(135deg, #00d9ff, #7a2cff 50%, #ff1fb4);
+  --grain: linear-gradient(#5d7cff2e, #5d7cff2e) 0 0 / 100% 1px no-repeat, linear-gradient(#5d7cff2e, #5d7cff2e) 0 0 / 1px 100% no-repeat;
+  --mark: #b4ff39;
+  --glow: #3a0f5c;
+}
+[data-board="emerald"] {
+  --light: #e9edd3;
+  --dark: #4f8a62;
+  --rim: linear-gradient(135deg, #2f5f42, #17331f);
+  --grain: none;
+  --mark: #f6d743;
+  --glow: #14402a;
+}
+[data-board="frost"] {
+  --light: #e9f5fb;
+  --dark: #7fb2cf;
+  --rim: linear-gradient(135deg, #e8f8ff, #6a9db8 50%, #d3effb);
+  --grain: linear-gradient(135deg, #ffffff70, #0000 40%, #0000 70%, #ffffff38);
+  --mark: #ffbe4d;
+  --glow: #14405a;
+}
+.light {
+  background: var(--grain), var(--light);
+}
+.dark {
+  background: var(--grain), var(--dark);
+}
+
+/* 테두리는 보드를 감싼 .stage나 .frame이 맡는다. */
+.stage,
+.frame {
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--rim);
+  box-shadow:
+    0 24px 60px #000a,
+    inset 0 0 0 1px #ffffff3a,
+    inset 0 0 0 9px #0000002e;
+}
+.frame #arrow {
+  inset: 10px;
+  width: calc(100% - 20px);
+}
+.stage:has(.preview) {
+  align-self: start;
+}
+.board {
+  position: relative;
+  aspect-ratio: 1;
+  container-type: inline-size;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.board.draggable {
+  touch-action: none;
+}
+.squares {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  height: 100%;
+  overflow: hidden;
+  border-radius: 4px;
+}
+.squares > * {
+  position: relative;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  transition: none;
+  transform: none;
+  filter: none;
+  cursor: default;
+  font: 700 max(9px, 1.9cqw) / 1 sans-serif;
+  touch-action: inherit;
+}
+button.target,
+.draggable button {
+  cursor: pointer;
+}
+.squares > :before,
+.squares > :after {
+  position: absolute;
+  opacity: 0.75;
+}
+.squares > :before {
+  content: attr(data-rank);
+  left: 5%;
+  top: 5%;
+}
+.squares > :after {
+  content: attr(data-file);
+  right: 6%;
+  bottom: 5%;
+}
+.squares .light {
+  color: var(--dark);
+}
+.squares .dark {
+  color: var(--light);
+}
+.recent {
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--mark) 42%, #0000);
+}
+.selected {
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--mark) 68%, #0000);
+}
+.squares .check {
+  background: radial-gradient(#ff2d2d 15%, #ff2d2da0 50%, #0000 78%), var(--dark);
+}
+.squares .target:after {
+  content: "";
+  inset: 34%;
+  border-radius: 50%;
+  background: var(--mark);
+  box-shadow: 0 0 0 2px #0005;
+}
+.squares .taking:after {
+  inset: 4%;
+  background: none;
+  border: 0.9cqw solid var(--mark);
+}
+.squares .target:hover {
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--mark) 35%, #0000);
+}
+.squares :focus-visible {
+  z-index: 1;
+  outline: 3px solid var(--mark);
+  outline-offset: -3px;
+}
+.pieces {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.pieces > * {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 12.5%;
+  height: 12.5%;
+}
+/* 쓰러질 때의 축인 밑동 */
+.pieces > img {
+  transform-origin: 50% 88%;
+  will-change: transform;
+}
+.pieces > .held {
+  z-index: 2;
+  filter: drop-shadow(0 10px 8px #0008);
+}
+.note {
+  z-index: 1;
+}
+.note > * {
+  position: absolute;
+  right: -6%;
+  top: -6%;
+  width: 38%;
+  height: 38%;
+}
+.effects {
+  position: absolute;
+  z-index: 4;
+  inset: -40%;
+  width: 180%;
+  height: 180%;
+  pointer-events: none;
+}
+.squares > * {
+  transition: background-color 0.4s;
+}
+.over .squares {
+  animation: dim 0.9s forwards;
+}
+@keyframes dim {
+  to {
+    filter: brightness(0.62) saturate(0.7);
+  }
+}
+@media (max-width: 760px) {
+  .stage,
+  .frame {
+    padding: 6px;
+    border-radius: 9px;
+  }
+  .frame #arrow {
+    inset: 6px;
+    width: calc(100% - 12px);
+  }
+}

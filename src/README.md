@@ -1,10 +1,38 @@
 # 소스 구조
 
-app.js가 입력을 받고 record.js로 위치를 복원합니다. 엔진은 Worker에서 position.js와 evaluate.js로 수를 읽고, explain.js가 결과를 짧은 설명으로 바꿉니다.
+app.js가 화면을 전환하고 대국을 진행합니다. 분석에 필요한 코드는 analysis.js를 통해 요청할 때만 내려받으므로, 대국 쪽 파일에서 엔진이나 오프닝 표를 import하지 않습니다.
 
 ### src/app.js
 
-record와 index가 진행의 기준이다. go가 위치를 복원하고 화면을 갱신하며, showEngine은 분석 결과가 올 때마다 다시 그린다. 분석은 시작 FEN과 수순을 키로 cache에 남는다. 입력 방식을 바꿀 때 합법수는 game.moves에서만 가져온다.
+첫 화면, 대국, 결과 창을 다룬다. room은 방과 상대, match는 현재 판이다. 상태가 바뀌면 sync가 전체 상태를 보내고 sessionStorage에 저장하며, update가 화면을 다시 그린다.
+
+### src/match.js
+
+한 판의 수순, 시계, 결과다. 화면과 통신을 모른다. 상대가 보낸 값은 unpack과 merge에서 모두 검사한다. 메시지 형식을 바꾸면 이 검사와 테스트를 함께 고친다.
+
+### src/net.js
+
+PeerJS로 두 브라우저를 잇는다. 주기적으로 상태를 확인해 끊기면 다시 연결한다. 메시지의 뜻은 모른다.
+
+### src/board.js, src/board.css
+
+대국, 분석, 미리보기가 함께 쓰는 보드다. 규칙은 movesFrom으로 묻고 수는 onMove로 알린다. set은 즉시 그리고, play와 defeat는 연출한다. 보드 테마는 css의 변수 묶음이며 추가하면 settings.js에 이름을 등록한다.
+
+### src/effects.js, src/sound.js
+
+효과는 조각 목록을 반환하는 함수다. 추가하면 settings.js의 이름과 sound.js의 소리를 함께 등록한다.
+
+### src/pieces.js
+
+기물의 윤곽과 재질을 조합해 SVG를 만든다.
+
+### src/settings.js, src/studio.js, src/demo.js
+
+고른 스타일의 저장, 설정 창, 미리보기 대국이다.
+
+### src/analysis.js
+
+기보 분석 화면이다. record와 index가 진행의 기준이다. go가 위치를 복원하고 화면을 갱신하며, showEngine은 분석 결과가 올 때마다 다시 그린다. 분석은 시작 FEN과 수순을 키로 cache에 남는다. 화면을 떠나면 leave가 계산을 멈춘다.
 
 ### src/position.js
 
@@ -24,7 +52,11 @@ negamax 탐색이다. 점수는 내부에서 둘 차례인 쪽 기준이고 결�
 
 ### src/engine.js, src/worker.js
 
-탐색을 Worker에서 실행한다. 새 요청이 오면 진행 중인 Worker를 종료한다. 반복 판정을 위해 시작 FEN과 진행 전체를 전달한다.
+MODELS에 등록한 엔진을 분석과 대국에서 고를 수 있다. choose는 대국에서 둘 수 하나를 고른다. 탐색을 Worker에서 실행한다. 새 요청이 오면 진행 중인 Worker를 종료한다. 반복 판정을 위해 시작 FEN과 진행 전체를 전달한다.
+
+### src/dolus/
+
+tools/dolus/build.sh가 만든 결과물(dolus.js, dolus.wasm)과 망 파일이므로 직접 고치지 않는다. worker.js만 손으로 쓴 연결 코드다. 엔진이나 망을 바꾸면 engine.test.js의 기대값을 원본 엔진으로 다시 구한다.
 
 ### src/explain.js
 
@@ -46,6 +78,6 @@ json은 tools/openings.js가 만든 수순 트리이므로 직접 고치지 않�
 
 parse는 단일 PGN에서 시작 FEN과 verbose Move 배열을 만든다. replay는 index개의 반수를 재실행해 반복 기록을 보존한다. 주석과 변형은 저장하지 않는다.
 
-### src/style.css
+### src/style.css, src/analysis.css
 
-백 우세·흑 우세·실수 색은 :root의 변수로 정한다. 760px 이하에서 분석 패널을 아래로 옮긴다. 보드 크기에 따라 글리프가 조절되며 시스템 체스 기호 글꼴에 의존한다.
+공통·대국 화면과 분석 화면의 스타일이다. 760px 이하에서 옆 패널을 아래로 옮긴다.

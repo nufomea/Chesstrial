@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs";
+import createDolus from "./src/dolus/dolus.js";
+import { pick } from "./src/engine.js";
+import { Match } from "./src/match.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Chess } from "chess.js";
@@ -234,3 +238,66 @@ test("전술이 아닌 수에는 붙이지 않는다", () => {
   assert.deepEqual(findTactics("3qk3/8/8/8/8/8/8/3QK3 w - - 0 1", ["d1d8", "e8d8"]), []);
 });
 test("잘못된 수 거부", () => assert.throws(() => parse("1. e5")));
+
+test("대국 시계는 양쪽이 한 수씩 둔 뒤부터 흐르고 둔 쪽에 시간을 더한다", () => {
+  const match = new Match({ control: { time: 60000, increment: 2000 }, now: 0 });
+  match.play("e2e4", 5000);
+  match.play("e7e5", 9000);
+  assert.deepEqual(match.clock, { w: 60000, b: 60000 });
+  match.play("g1f3", 19000);
+  assert.deepEqual(match.clock, { w: 52000, b: 60000 });
+  assert.equal(match.left("b", 29000), 50000);
+  match.timeout("b", 79000);
+  assert.deepEqual(match.result, { winner: "w", reason: "time" });
+  assert.equal(match.left("b", 99000), 0);
+});
+test("받은 대국 상태를 복원하고 빠진 수를 합친다", () => {
+  const a = new Match({ control: { time: 60000, increment: 0 }, now: 0 });
+  for (const m of ["f2f3", "e7e5"]) a.play(m, 0);
+  const wire = (m) => JSON.parse(JSON.stringify(m.pack(0)));
+  const b = Match.unpack(wire(a), 0);
+  assert.deepEqual(wire(b), wire(a));
+  a.play("g2g4", 1000);
+  a.play("d8h4", 2000);
+  assert.deepEqual(a.result, { winner: "b", reason: "checkmate" });
+  const old = wire(b);
+  assert.deepEqual(b.merge(wire(a), 2000).played.map((m) => m.san), ["g4", "Qh4#"]);
+  assert.deepEqual(b.result, a.result);
+  assert.equal(a.merge(old).behind, true);
+  assert.equal(a.merge(wire(b)).behind, false);
+});
+test("잘못된 대국 메시지는 거절한다", () => {
+  const good = new Match().pack();
+  for (const bad of [{ moves: ["e2e5"] }, { moves: "e2e4" }, { number: "1" }, { white: "x" }, { control: { time: -1, increment: 0 } }, { result: { winner: "w", reason: "checkmate" } }])
+    assert.throws(() => Match.unpack({ ...good, ...bad }));
+  const match = new Match();
+  match.play("e2e4");
+  assert.throws(() => match.merge({ ...good, moves: ["d2d4"] }));
+});
+
+test("빈틈은 허용한 폭 안의 수만 섞고 메이트는 놓치지 않는다", () => {
+  const list = [[40, "a"], [10, "b"], [-90, "c"]].map(([cp, m]) => ({ cp, mate: 0, moves: [m] }));
+  const last = () => 0.999;
+  assert.equal(pick(list, 0, last), "a");
+  assert.equal(pick(list, 50, last), "b");
+  assert.equal(pick(list, 150, last), "c");
+  assert.equal(pick([{ cp: 10000, mate: 2, moves: ["m"] }, { cp: 10000, mate: 5, moves: ["n"] }], 150, last), "m");
+});
+// 기대값은 같은 망을 쓴 원본 Dolus 3.2.0(리눅스 빌드, 1쓰레드)의 결과다.
+test("Dolus 3 WebAssembly가 원본과 같은 수와 점수를 낸다", async () => {
+  const file = (name) => readFileSync(new URL("./src/dolus/" + name, import.meta.url));
+  const net = file("cmp3-h256.nnue");
+  for (const [fen, moves, expected] of [
+    [new Chess().fen(), "", ["d2d4", 12, 4, 0]],
+    ["r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1", "", ["d5e6", 12, -121, 0]],
+    [new Chess().fen(), "e2e4 e7e5 g1f3 b8c6 f1c4 c6d4", ["d2d3", 12, 43, 0]],
+  ]) {
+    let last;
+    const engine = await createDolus({ wasmBinary: file("dolus.wasm"), onDepth: (...args) => (last = args) });
+    const at = engine._malloc(net.length);
+    engine.HEAPU8.set(net, at);
+    assert.equal(engine.ccall("load", "number", ["number", "number"], [at, net.length]), 1);
+    const best = engine.ccall("go", "string", ["string", "string", "number", "number", "number"], [fen, moves, 0, 12, 0]);
+    assert.deepEqual([best, ...last], expected);
+  }
+});

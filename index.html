@@ -3,23 +3,83 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <meta name="theme-color" content="#fff6e6" />
-    <title>Chesstrial · 분석 보드</title>
+    <meta name="theme-color" content="#0d1017" />
+    <meta name="description" content="차근차근 알아가는 스타일리쉬한 체스 튜토리얼" />
+    <meta property="og:title" content="Chesstrial · 체스 한 판 둬요" />
+    <meta property="og:description" content="링크를 열면 바로 대국이 시작됩니다." />
+    <title>Chesstrial</title>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.png" />
     <link rel="apple-touch-icon" href="./icon.png" />
     <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/board.css" />
+    <link rel="stylesheet" href="/src/analysis.css" />
   </head>
   <body>
     <header>
-      <strong><span>♞</span> Chesstrial</strong><button id="reset">↺ 새 판</button
-      ><button id="load">기보 불러오기</button>
+      <button id="home" hidden aria-label="뒤로">‹</button><strong>CHESSTRIAL</strong
+      ><button id="style">🎨 꾸미기</button>
     </header>
-    <main>
+
+    <main data-view="lobby" class="lobby" hidden>
+      <section>
+        <h1>차근차근 알아가는 스타일리쉬한 체스 튜토리얼</h1>
+        <fieldset class="pick">
+          <legend>제한 시간</legend>
+          <label><input type="radio" name="time" value="0" checked /><span>무제한</span></label>
+          <label><input type="radio" name="time" value="3+2" /><span>3분+2초</span></label>
+          <label><input type="radio" name="time" value="5+0" /><span>5분</span></label>
+          <label><input type="radio" name="time" value="10+0" /><span>10분</span></label>
+          <label><input type="radio" name="time" value="15+10" /><span>15분+10초</span></label>
+        </fieldset>
+        <fieldset class="pick">
+          <legend>내 색 (링크·엔진 대국)</legend>
+          <label><input type="radio" name="color" value="random" checked /><span>무작위</span></label>
+          <label><input type="radio" name="color" value="w" /><span>백</span></label>
+          <label><input type="radio" name="color" value="b" /><span>흑</span></label>
+        </fieldset>
+        <div class="menu">
+          <button id="create" class="primary">🔗 링크로 친구와 대국</button>
+          <button id="versus">🤖 엔진과 대국</button>
+          <button id="local">한 기기에서 둘이 두기</button>
+          <button id="study">기보 분석</button>
+        </div>
+      </section>
+      <div class="stage"><div id="demo" aria-hidden="true"></div></div>
+    </main>
+
+    <main data-view="joining" class="joining" hidden>
+      <h1>대국에 들어가는 중</h1>
+      <p role="status"></p>
+      <button id="retry" class="primary" hidden>다시 시도</button>
+      <button id="giveup">처음으로</button>
+    </main>
+
+    <main data-view="game" class="game" hidden>
+      <div class="table">
+        <div id="far" class="player"><img alt="" /><b></b><span class="taken"></span><time></time></div>
+        <div class="stage"><div id="playboard"></div></div>
+        <div id="near" class="player"><img alt="" /><b></b><span class="taken"></span><time></time></div>
+      </div>
+      <aside>
+        <p id="say" role="status"></p>
+        <p id="status"></p>
+        <div id="moves" aria-label="기보"></div>
+        <div class="tools">
+          <button id="review" class="primary">기보 분석</button>
+          <button id="again">한 판 더</button>
+          <button id="offer">무승부 제안</button>
+          <button id="resign">기권</button>
+          <button id="turnover">보드 뒤집기</button>
+        </div>
+      </aside>
+    </main>
+
+    <main data-view="analysis" class="analysis" hidden>
       <section>
         <div class="line">
           <h2 id="turn"></h2>
-          <span class="verdict"><b id="score"></b> <small id="leader"></small></span>
+          <span class="verdict"><b id="score"></b> <small id="leader"></small> <small id="reached"></small></span>
         </div>
         <div id="gauge" role="img"><i></i></div>
         <div class="frame">
@@ -32,6 +92,11 @@
           ><span id="position"></span><button id="next">다음 ›</button
           ><button id="last">끝</button>
         </nav>
+        <div class="tools">
+          <label class="model">엔진 <select id="model"></select></label>
+          <button id="load">PGN 불러오기</button><button id="reset">새 판</button
+          ><button id="turnaround">보드 뒤집기</button>
+        </div>
         <article>
           <div class="line">
             <h2>평가 그래프</h2>
@@ -44,13 +109,13 @@
           <small class="legend">
             <span><i class="white"></i>백 유리</span>
             <span><i class="black"></i>흑 유리</span>
-            <span><i class="mistake"></i>실수</span>
-            <span><i class="blunder"></i>큰 실수</span>
+            <span class="explained"><i class="mistake"></i>실수</span>
+            <span class="explained"><i class="blunder"></i>큰 실수</span>
           </small>
         </article>
       </section>
       <aside>
-        <article>
+        <article class="explained">
           <div class="line">
             <h2>최선 수순</h2>
             <small id="depth"></small>
@@ -58,11 +123,11 @@
           <div id="lines"></div>
           <div id="theory"></div>
         </article>
-        <article aria-live="polite">
+        <article class="explained" aria-live="polite">
           <h2 id="heading"></h2>
           <div id="notes"></div>
         </article>
-        <article>
+        <article class="explained">
           <div class="line">
             <h2>평가 기준</h2>
             <small>현재 배치 <b id="static"></b></small>
@@ -77,20 +142,84 @@
         </article>
       </aside>
     </main>
+
+    <dialog id="bot">
+      <button class="close" aria-label="닫기">×</button>
+      <h2>엔진과 대국</h2>
+      <fieldset class="pick">
+        <legend>상대 엔진</legend>
+      </fieldset>
+      <fieldset class="pick">
+        <legend>한 수에 생각하는 시간</legend>
+        <label><input type="radio" name="think" value="200" /><span>0.2초</span></label>
+        <label><input type="radio" name="think" value="1000" checked /><span>1초</span></label>
+        <label><input type="radio" name="think" value="3000" /><span>3초</span></label>
+        <label><input type="radio" name="think" value="10000" /><span>10초</span></label>
+      </fieldset>
+      <fieldset class="pick">
+        <legend>내다보는 깊이 제한</legend>
+        <label><input type="radio" name="depth" value="1" /><span>1수</span></label>
+        <label><input type="radio" name="depth" value="2" /><span>2수</span></label>
+        <label><input type="radio" name="depth" value="4" checked /><span>4수</span></label>
+        <label><input type="radio" name="depth" value="8" /><span>8수</span></label>
+        <label><input type="radio" name="depth" value="0" /><span>제한 없음</span></label>
+      </fieldset>
+      <fieldset class="pick">
+        <legend>빈틈 (일부러 덜 좋은 수를 섞기)</legend>
+        <label><input type="radio" name="margin" value="0" /><span>없음</span></label>
+        <label><input type="radio" name="margin" value="50" checked /><span>조금</span></label>
+        <label><input type="radio" name="margin" value="150" /><span>많이</span></label>
+      </fieldset>
+      <p>제한 시간과 내 색은 첫 화면에서 고른 대로 시작해요.</p>
+      <div class="menu"><button id="fight" class="primary">대국 시작</button></div>
+    </dialog>
+
+    <dialog id="invite">
+      <button class="close" aria-label="방 닫기">×</button>
+      <h2>친구에게 링크를 보내세요</h2>
+      <p>친구가 링크를 열면 바로 시작해요. 이 화면은 켜 두세요.</p>
+      <input readonly aria-label="초대 링크" />
+      <div class="tools"><button id="share" class="primary">공유하기</button><button id="copy" class="primary">링크 복사</button></div>
+      <p class="state" role="status"></p>
+    </dialog>
+
+    <dialog id="result">
+      <button class="close" aria-label="닫기">×</button>
+      <h2></h2>
+      <p></p>
+      <p class="ask">이 대국을 분석해 볼까요?</p>
+      <div class="menu">
+        <button class="analyze primary">기보 분석하기</button><button class="again">한 판 더</button>
+      </div>
+    </dialog>
+
+    <dialog id="studio">
+      <div class="line">
+        <h2>꾸미기</h2>
+        <label class="switch"><input type="checkbox" id="sound" />효과음</label>
+        <button class="close" aria-label="닫기">×</button>
+      </div>
+      <div class="stage"><div class="preview" aria-hidden="true"></div></div>
+      <div class="options">
+        <p id="calm" hidden>기기의 ‘동작 줄이기’ 설정에 맞춰 효과를 꺼 두었어요. 아래에서 켤 수 있어요.</p>
+      </div>
+    </dialog>
+
     <dialog id="pgn">
       <h2>PGN 불러오기</h2>
       <p>현재 기보를 한 경기의 주 진행으로 교체합니다.</p>
       <textarea placeholder="1. e4 e5 2. Nf3 Nc6"></textarea>
       <p id="error" role="alert"></p>
-      <button id="cancel">취소</button> <button id="import">분석하기</button>
+      <button id="cancel">취소</button> <button id="import" class="primary">분석하기</button>
     </dialog>
     <dialog id="promotion">
       <h2>승격할 기물</h2>
       <form method="dialog">
-        <button value="q">♛ 퀸</button><button value="r">♜ 룩</button
-        ><button value="b">♝ 비숍</button><button value="n">♞ 나이트</button>
+        <button value="q"><img alt="퀸" /></button><button value="r"><img alt="룩" /></button
+        ><button value="b"><img alt="비숍" /></button><button value="n"><img alt="나이트" /></button>
       </form>
     </dialog>
+    <div id="toast" role="status" hidden></div>
     <script type="module" src="/src/app.js"></script>
   </body>
 </html>

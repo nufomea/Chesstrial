@@ -1,0 +1,325 @@
+import { pieceSrc } from "./pieces.js";
+import { style, onStyle } from "./settings.js";
+import { Effects, EFFECTS } from "./effects.js";
+import { sound } from "./sound.js";
+
+const SLIDE = 190; // 기물이 미끄러지는 시간(ms)
+const WORTH = { p: 0.5, n: 0.8, b: 0.8, r: 1, q: 1.3 }; // 잡은 기물에 따른 보드 흔들림
+const PIECE = { p: "폰", n: "나이트", b: "비숍", r: "룩", q: "퀸", k: "킹" };
+const at = (square) => [square.charCodeAt(0) - 97, 8 - square[1]];
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function askPromotion(color) {
+  const dialog = document.querySelector("#promotion");
+  for (const button of dialog.querySelectorAll("button"))
+    button.querySelector("img").src = pieceSrc(style.shape, style.material, color, button.value);
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise((resolve) =>
+    dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true }),
+  );
+}
+
+// 보드 하나. 규칙은 모르고, 둘 수 있는 수는 movesFrom(칸)으로 물어 onMove(수)로 알린다.
+// 수는 chess.js의 자세한(verbose) 형식이다.
+export class Board {
+  constructor(root, { movesFrom, onMove, drag, mute } = {}) {
+    Object.assign(this, { root, movesFrom, onMove, mute });
+    root.classList.add("board");
+    root.innerHTML = '<div class="squares"></div><div class="pieces"></div><canvas class="effects" aria-hidden="true"></canvas>';
+    this.layer = root.children[1];
+    this.effects = new Effects(root.children[2]);
+    this.men = new Map(); // 칸 → { node, color, type }
+    this.pending = []; // 아직 실행하지 않은 충돌 순간
+    this.round = 0; // 새로 그릴 때마다 늘어나 지난 연출을 무효로 만든다.
+    this.squares = new Map();
+    for (let i = 0; i < 64; i++) {
+      const name = "abcdefgh"[i % 8] + (8 - (i >> 3));
+      const square = document.createElement(movesFrom ? "button" : "div");
+      square.className = (i + (i >> 3)) % 2 ? "dark" : "light";
+      square.dataset.square = name;
+      this.squares.set(name, square);
+    }
+    this.flip(false);
+    if (movesFrom) this.listen(drag);
+    onStyle(() => {
+      for (const man of this.men.values()) man.node.src = this.source(man);
+    });
+  }
+  source = ({ color, type }) => pieceSrc(style.shape, style.material, color, type);
+
+  flip(flipped = !this.flipped) {
+    this.flipped = flipped;
+    const order = [...this.squares.values()];
+    const names = [...this.squares.keys()];
+    if (flipped) order.reverse(), names.reverse();
+    order.forEach((node, i) => {
+      node.dataset.rank = i % 8 ? "" : names[i][1];
+      node.dataset.file = i < 56 ? "" : names[i][0];
+    });
+    this.root.children[0].replaceChildren(...order);
+    for (const [square, man] of this.men) this.put(man.node, square);
+    if (this.note) this.put(this.note, this.note.dataset.at);
+    this.select(null);
+  }
+  // 화면에서의 [열, 행]
+  spot(square) {
+    const [x, y] = at(square);
+    return this.flipped ? [7 - x, 7 - y] : [x, y];
+  }
+  put(node, square) {
+    const [x, y] = this.spot(square);
+    node.style.transform = `translate(${x * 100}%, ${y * 100}%)`;
+  }
+
+  // 연출 없이 국면을 그린다. last는 마지막 수, check는 체크당한 킹의 칸이다.
+  set(chess, last) {
+    this.round++;
+    this.pending = [];
+    this.effects.clear();
+    this.layer.replaceChildren();
+    this.men.clear();
+    this.note = null;
+    this.root.classList.remove("over");
+    for (const piece of chess.board().flat()) if (piece) this.add(piece.square, piece);
+    this.select(null);
+    this.highlight(chess, last);
+  }
+  add(square, { color, type }) {
+    const man = { color, type, node: new Image() };
+    man.node.alt = "";
+    man.node.draggable = false;
+    man.node.src = this.source(man);
+    this.put(man.node, square);
+    this.men.set(square, man);
+    this.layer.append(man.node);
+  }
+  highlight(chess, last) {
+    const king = chess.isCheck() && [...this.men].find(([, m]) => m.type === "k" && m.color === chess.turn())?.[0];
+    for (const [name, node] of this.squares) {
+      const man = this.men.get(name);
+      node.classList.toggle("recent", !!last && (name === last.from || name === last.to));
+      node.classList.toggle("check", name === king);
+      node.ariaLabel = name + (man ? ` ${man.color === "w" ? "백" : "흑"} ${PIECE[man.type]}` : "");
+    }
+  }
+  // 칸의 오른쪽 위에 표시를 붙인다.
+  mark(square, node) {
+    this.note?.remove();
+    this.note = null;
+    if (!node) return;
+    this.note = document.createElement("div");
+    this.note.className = "note";
+    this.note.dataset.at = square;
+    this.note.append(node);
+    this.put(this.note, square);
+    this.layer.append(this.note);
+  }
+
+  // 수를 연출과 함께 둔다. chess는 이미 수를 둔 뒤의 상태다. 충돌이 끝나면 이행된다.
+  async play(chess, move, { effect = style.capture, from } = {}) {
+    for (const finish of this.pending.splice(0)) finish();
+    this.select(null);
+    this.mark();
+    const { men } = this;
+    const mover = men.get(move.from);
+    const victimAt = move.isEnPassant() ? move.to[0] + move.from[1] : move.to;
+    const victim = move.captured && men.get(victimAt);
+    men.delete(move.from);
+    if (victim) men.delete(victimAt);
+    men.set(move.to, mover);
+    if (move.promotion) mover.type = move.promotion; // 그림은 도착할 때 바꾼다.
+    this.slide(mover.node, move.to, from);
+    if (move.isKingsideCastle() || move.isQueensideCastle()) {
+      const [a, b] = move.isKingsideCastle() ? "hf" : "ad";
+      const rook = men.get(a + move.from[1]);
+      men.delete(a + move.from[1]);
+      men.set(b + move.from[1], rook);
+      this.slide(rook.node, b + move.from[1]);
+    }
+    this.highlight(chess, move);
+    const round = this.round;
+    await new Promise((resolve) => {
+      const hit = () => {
+        if (this.round !== round) return resolve();
+        if (move.promotion) mover.node.src = this.source(mover);
+        if (victim) {
+          victim.node.remove();
+          this.strike(victim, victimAt, move, effect);
+          if (effect !== "none") this.shake(WORTH[victim.type]);
+        }
+        if (!this.mute) sound(victim ? effect : "move");
+        resolve();
+      };
+      this.pending.push(hit);
+      // 끌어다 놓은 기물은 이미 그 칸에 있으므로 바로 부딪힌다.
+      setTimeout(() => {
+        const i = this.pending.indexOf(hit);
+        if (i >= 0) this.pending.splice(i, 1)[0]();
+      }, from ? 40 : SLIDE - 30);
+    });
+    return this.round === round;
+  }
+  // from은 끌어다 놓은 자리의 변환값이다.
+  slide(node, square, from = node.style.transform) {
+    this.put(node, square);
+    this.layer.append(node);
+    node.animate([{ transform: from }, { transform: node.style.transform }], {
+      duration: SLIDE,
+      easing: "cubic-bezier(.5,0,.3,1)",
+    });
+  }
+  strike(man, square, move, effect) {
+    const [x1, y1] = this.spot(move.from),
+      [x2, y2] = this.spot(move.to);
+    const length = Math.hypot(x2 - x1, y2 - y1) || 1;
+    const [x, y] = this.spot(square);
+    this.effects.add(EFFECTS[effect](man.node, x + 0.5, y + 0.5, (x2 - x1) / length, (y2 - y1) / length));
+  }
+  shake(power) {
+    const step = (x, y) => ({ transform: `translate(${x * power}px, ${y * power}px)` });
+    this.root.animate([step(0, 0), step(-5, 3), step(4, -4), step(-3, -2), step(2, 2), step(0, 0)], 260);
+  }
+
+  // 진 쪽의 기물을 무너뜨린다. 킹부터 시작해 가까운 기물로 번진다.
+  // last는 마지막 수이며, 메이트가 아니면(기권 등) 킹만 쓰러진다.
+  async defeat(color, last, mate = true) {
+    const round = this.round;
+    const effect = !mate && style.mate !== "none" ? "topple" : style.mate;
+    if (effect === "none") return true;
+    await wait(mate ? 420 : 150);
+    if (this.round !== round) return false;
+    const losers = [...this.men].filter(([, m]) => m.color === color && (mate || m.type === "k"));
+    const king = this.spot(losers.find(([, m]) => m.type === "k")[0]);
+    const source = last ? this.spot(last.to) : king;
+    const order = losers
+      .map(([square, man]) => {
+        const [x, y] = this.spot(square);
+        return { square, man, x, y, distance: Math.hypot(x - king[0], y - king[1]) };
+      })
+      .sort((a, b) => a.distance - b.distance);
+    if (!this.mute) sound(mate ? "mate" : "topple");
+    if (mate) this.root.classList.add("over"), this.shake(1.6);
+    const run = order.map(async ({ square, man, x, y, distance }) => {
+      await wait(distance ? 260 + distance * 130 : 0);
+      if (this.round !== round) return;
+      // 메이트한 기물에서 멀어지는 방향으로 무너진다.
+      let dx = x - source[0],
+        dy = y - source[1];
+      const length = Math.hypot(dx, dy) || 1;
+      dx /= length;
+      dy /= length;
+      if (effect === "topple") {
+        const angle = (dx < 0 ? -1 : 1) * (84 + Math.random() * 10);
+        // 쓰러진 기물이 옆 칸을 너무 덮지 않도록 밑동을 축으로 돌리며 조금 당긴다.
+        const base = man.node.style.transform;
+        const pose = (a) => `${base} translate(${(-a / 90) * 22}%, 0) rotate(${a}deg)`;
+        if (!this.mute && distance) sound("topple");
+        await man.node.animate(
+          [
+            { transform: pose(0), easing: "ease-in" },
+            { transform: pose(-angle * 0.07), offset: 0.2, easing: "cubic-bezier(.5,0,.9,.5)" },
+            { transform: pose(angle), offset: 0.65, easing: "ease-out" },
+            { transform: pose(angle * 0.9), offset: 0.8, easing: "ease-in" },
+            { transform: pose(angle) },
+          ],
+          { duration: man.type === "k" ? 900 : 620, fill: "forwards" },
+        ).finished.catch(() => {});
+        return;
+      }
+      man.node.remove();
+      this.men.delete(square);
+      const name = effect === "blast" ? "fly" : effect;
+      if (!this.mute) sound(name);
+      this.effects.add(EFFECTS[name](man.node, x + 0.5, y + 0.5, dx, dy));
+      await wait(effect === "sand" ? 1500 : 900);
+    });
+    await Promise.all(run);
+    return this.round === round;
+  }
+
+  /* ---- 입력 ---- */
+
+  select(square) {
+    this.selected = square;
+    this.targets = square ? this.movesFrom(square) : [];
+    for (const [name, node] of this.squares) {
+      node.classList.toggle("selected", name === square);
+      node.classList.toggle("target", this.targets.some((m) => m.to === name));
+      node.classList.toggle("taking", this.targets.some((m) => m.to === name && m.captured));
+    }
+  }
+  async choose(square, from) {
+    const options = this.targets.filter((m) => m.to === square);
+    if (!options.length) return false;
+    let move = options[0];
+    if (move.promotion) {
+      const type = await askPromotion(move.color);
+      // 승격을 고르는 사이 대국이 끝났을 수 있으므로 다시 확인한다.
+      move = this.movesFrom(move.from).find((m) => m.to === square && m.promotion === type);
+      if (!move) {
+        this.select(null);
+        return true;
+      }
+    }
+    this.onMove(move, from);
+    return true;
+  }
+  listen(drag) {
+    const squareOf = (e) => document.elementsFromPoint(e.clientX, e.clientY)
+      .find((n) => n.dataset?.square && this.root.contains(n))?.dataset.square;
+    const press = async (square) => {
+      if (await this.choose(square)) return;
+      this.select(this.selected !== square && this.movesFrom(square).length ? square : null);
+    };
+    if (!drag) {
+      this.root.addEventListener("click", (e) => e.target.dataset.square && press(e.target.dataset.square));
+      return;
+    }
+    this.root.classList.add("draggable");
+    let held = null;
+    const drop = () => {
+      if (!held) return;
+      const { node, square } = held;
+      node.classList.remove("held");
+      if (this.men.get(square)?.node === node) this.put(node, square);
+      held = null;
+    };
+    this.root.addEventListener("pointerdown", (e) => {
+      if (e.button || held) return;
+      const square = e.target.dataset.square;
+      if (!square) return;
+      const again = this.selected === square;
+      if (!this.targets.some((m) => m.to === square) && this.movesFrom(square).length) {
+        this.select(square);
+        held = { square, node: this.men.get(square).node, again, id: e.pointerId, x: e.clientX, y: e.clientY };
+        this.root.setPointerCapture(e.pointerId);
+      } else press(square);
+    });
+    this.root.addEventListener("pointermove", (e) => {
+      if (held?.id !== e.pointerId) return;
+      if (!held.moved && Math.hypot(e.clientX - held.x, e.clientY - held.y) < 6) return;
+      held.moved = true;
+      held.node.classList.add("held");
+      const box = this.root.getBoundingClientRect();
+      const size = box.width / 8;
+      const x = (e.clientX - box.left) / size - 0.5,
+        // 손가락에 가리지 않도록 터치에서는 조금 위에 띄운다.
+        y = (e.clientY - box.top) / size - (e.pointerType === "touch" ? 1 : 0.5);
+      held.node.style.transform = `translate(${x * 100}%, ${y * 100}%) scale(1.15)`;
+    });
+    this.root.addEventListener("pointerup", async (e) => {
+      if (held?.id !== e.pointerId) return;
+      const { moved, again, square, node } = held;
+      const from = node.style.transform;
+      const target = squareOf(e);
+      drop();
+      if (!moved) return again && this.select(null);
+      if (target && target !== square && (await this.choose(target, from))) return;
+      this.select(null);
+    });
+    this.root.addEventListener("pointercancel", drop);
+    // 키보드로 누른 칸
+    this.root.addEventListener("click", (e) => !e.detail && e.target.dataset.square && press(e.target.dataset.square));
+  }
+}

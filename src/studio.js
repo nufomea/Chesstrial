@@ -1,0 +1,83 @@
+import { boardNames, captureNames, mateNames, presets, style, setStyle, onStyle, calm } from "./settings.js";
+import { shapeNames, materialNames, pieceSrc } from "./pieces.js";
+import { Demo } from "./demo.js";
+
+// 보드, 기물, 효과를 고르는 설정 창
+const dialog = document.querySelector("#studio");
+let demo;
+
+const groups = [
+  { title: "스타일 세트", names: Object.fromEntries(Object.entries(presets).map(([k, p]) => [k, p.name])), preset: true },
+  { title: "보드", key: "board", names: boardNames },
+  { title: "기물 모양", key: "shape", names: shapeNames },
+  { title: "기물 재질", key: "material", names: materialNames },
+  { title: "잡을 때 효과", key: "capture", names: captureNames, preview: "capture" },
+  { title: "체크메이트 효과", key: "mate", names: mateNames, preview: "mate" },
+];
+const chosen = ({ key, preset }, value) =>
+  preset ? ["board", "shape", "material"].every((k) => presets[value][k] === style[k]) : style[key] === value;
+
+// 단추 안의 작은 그림
+function sample({ key, preset }, value) {
+  const look = preset ? presets[value] : { ...style, [key]: value };
+  if (!preset && !["board", "shape", "material"].includes(key)) return [];
+  const node = document.createElement("span");
+  node.className = "sample";
+  node.dataset.board = look.board;
+  node.innerHTML = "<i class='light'></i><i class='dark'></i>";
+  if (key !== "board")
+    [...node.children].forEach((cell, i) => {
+      const image = new Image();
+      image.alt = "";
+      image.src = pieceSrc(look.shape, look.material, i ? "w" : "b", i ? "q" : "n");
+      cell.append(image);
+    });
+  return [node];
+}
+
+const choices = [];
+for (const group of groups) {
+  const box = document.createElement("fieldset");
+  const legend = document.createElement("legend");
+  legend.textContent = group.title;
+  box.append(legend);
+  for (const value in group.names) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.onclick = () => {
+      const { board, shape, material } = presets[value] || {};
+      setStyle(group.preset ? { board, shape, material } : { [group.key]: value });
+      if (group.preview) demo[group.preview]();
+      else demo.stop(), demo.show(24);
+    };
+    choices.push({ group, value, button });
+    box.append(button);
+  }
+  dialog.querySelector(".options").append(box);
+}
+const toggle = dialog.querySelector("#sound");
+toggle.onchange = () => setStyle({ sound: toggle.checked });
+dialog.querySelector("#calm").hidden = !calm;
+
+function refresh() {
+  for (const { group, value, button } of choices) {
+    button.replaceChildren(...sample(group, value), group.names[value]);
+    button.ariaPressed = chosen(group, value);
+  }
+  toggle.checked = style.sound;
+}
+onStyle(() => dialog.open && refresh());
+
+export function openStudio() {
+  refresh();
+  dialog.showModal();
+  dialog.querySelector(".options").scrollTop = 0;
+  demo ??= new Demo(dialog.querySelector(".preview"));
+  demo.board.mute = false;
+  demo.show(24);
+}
+dialog.addEventListener("close", () => {
+  demo.stop();
+  demo.show(24);
+});
+dialog.querySelector(".close").onclick = () => dialog.close();
