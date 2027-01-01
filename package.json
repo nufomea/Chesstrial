@@ -1,0 +1,15 @@
+{
+  "name": "chesstrial",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "vite",
+    "build": "vite build",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@fontsource-variable/noto-sans-kr": "6.0.2",
+    "chess.js": "1.4.0",
+    "vite": "8.4.6"
+  }
+}
