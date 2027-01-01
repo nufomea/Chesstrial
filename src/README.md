@@ -28,7 +28,7 @@ negamax 탐색이다. 점수는 내부에서 둘 차례인 쪽 기준이고 결�
 
 ### src/explain.js
 
-explain은 둔 수의 사실 한 줄과 가장 크게 변한 평가 기준 두 개만 반환한다. judge는 잃은 승률과 이론 여부로 수의 등급을 정한다.
+explain은 둔 수의 사실 한 줄과 가장 크게 변한 평가 기준 두 개만 반환한다. judge는 승률과 평가치의 하락, 차선수, 이론 여부로 수의 등급을 정한다.
 
 ### src/tactics.js
 
@@ -36,7 +36,7 @@ findTactics는 수순을 재생해 전술 이름과 근거를 반환한다. 전�
 
 ### src/openings.js, src/openings.json
 
-json은 tools/openings.js가 만든 수순 트리이므로 직접 고치지 않는다. buildBook이 국면 해시 표로 바꾸고 한국어 이름을 붙인다.
+json은 tools/openings.js가 만든 수순 트리이므로 직접 고치지 않는다. buildBook이 국면 해시 표로 바꾸고 한국어 이름을 붙인다. 이름과 등급 표시에만 쓴다.
 
 ### src/graph.js
 

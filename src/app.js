@@ -6,13 +6,14 @@ import { evaluate, score } from "./evaluate.js";
 import { explain, judge, winChance } from "./explain.js";
 import { Engine } from "./engine.js";
 import { buildBook, lookup } from "./openings.js";
+import { Position, uci } from "./position.js";
 import { findTactics, MEANING } from "./tactics.js";
 import { Graph } from "./graph.js";
 
 const $ = (selector) => document.querySelector(selector);
 const glyph = { p: "♟", n: "♞", b: "♝", r: "♜", q: "♛", k: "♚" };
 const FOCUS = { time: 5000, lines: 3 }; // 보고 있는 국면
-const REVIEW = { time: 400, lines: 1 }; // 그래프용 나머지 국면
+const REVIEW = { time: 400, lines: 2 }; // 그래프용 나머지 국면. 유일수 판정에 차선수가 필요하다.
 const LINE_LENGTH = 8;
 
 let record = { start: new Chess().fen(), moves: [] };
@@ -21,11 +22,11 @@ let game,
   targets = [],
   selected,
   data;
-const focus = new Engine(),
-  review = new Engine();
+const focus = new Engine(), // 보고 있는 국면
+  review = new Engine(); // 나머지 국면
 const cache = new Map(); // 진행 → 엔진 분석
 const opened = new Set(); // 펼쳐 둔 평가 기준
-let book; // 국면 → 오프닝. 첫 화면을 늦추지 않도록 나중에 불러온다.
+let book; // 국면 → 오프닝. 이름과 등급 표시에만 쓰며 첫 화면을 그린 뒤 만든다.
 const graph = new Graph($("#graph"), $("#tip"), (i) => go(i));
 
 const uciMoves = (n) => record.moves.slice(0, n).map((m) => m.lan);
@@ -45,6 +46,8 @@ function element(tag, className, content) {
 }
 
 const isError = (grade) => grade?.kind === "mistake" || grade?.kind === "blunder";
+// 흔한 최선수와 좋은 수를 뺀 모든 등급은 기보와 보드에도 배지를 붙인다.
+const isMarked = (grade) => grade && !["best", "good"].includes(grade.kind);
 function badge(grade) {
   const node = element("i", "badge " + grade.kind, grade.mark);
   node.ariaLabel = grade.name;
@@ -170,10 +173,19 @@ function reviewNext() {
 }
 const uciLine = () => keyOf(record.moves.length);
 
-const legalCount = new Map();
-function isForced(fen) {
-  if (!legalCount.has(fen)) legalCount.set(fen, new Chess(fen).moves().length);
-  return legalCount.get(fen) === 1;
+const facts = new Map(); // 수마다 변하지 않는 판정 재료
+function factsOf(n) {
+  const move = record.moves[n - 1];
+  const key = move.before + move.lan;
+  if (!facts.has(key)) {
+    const pos = new Position(move.before);
+    const legal = pos.legal();
+    const played = legal.find((m) => uci(m) === move.lan);
+    facts.set(key, { forced: legal.length === 1, fair: !!move.captured && pos.see(played) >= 0 });
+  }
+  const { forced, fair } = facts.get(key);
+  // 되잡기와 손해 없는 포획은 교환에서 당연한 수다. 기물을 희생하는 포획은 남긴다.
+  return { forced, exchange: fair || (!!move.captured && captureSquare(n) === move.to) };
 }
 // n번째 수를 두기 직전에 상대가 기물을 잡은 칸
 const captureSquare = (n) => (record.moves[n - 2]?.captured ? record.moves[n - 2].to : undefined);
@@ -182,12 +194,11 @@ function verdict(n) {
   const before = cache.get(keyOf(n - 1))?.lines,
     after = cache.get(keyOf(n))?.lines[0];
   const move = record.moves[n - 1];
-  if (!move || !before || !after) return null;
-  const grade = judge(move.color, move.lan, before, after.cp, {
-    book: !!lookup(book, move.after),
-    forced: isForced(move.before),
-  });
-  return { ...grade, before: before[0], after };
+  if (!move) return null;
+  const known = { ...factsOf(n), book: !!lookup(book, move.after) };
+  // 이론수와 강제수는 엔진을 기다리지 않고 정해진다.
+  if (!known.book && !known.forced && (!before || !after)) return null;
+  return { ...judge(move.color, move.lan, before, after?.cp, known), before: before?.[0], after };
 }
 
 // 지금까지 지나온 마지막 오프닝 이름
@@ -208,9 +219,9 @@ function tacticRow({ kind, text }, lead) {
 // 잘 둔 수는 그 수의 전술을, 아쉬운 수는 놓친 전술과 상대에게 허용한 전술을 보여 준다.
 function tacticRows(grade) {
   const move = record.moves[index - 1];
-  if (!move || !grade) return [];
+  if (!move || !grade?.after) return [];
   const { before, after } = grade;
-  if (grade.loss < 5)
+  if (!grade.bad)
     return findTactics(move.before, [move.lan, ...after.moves], { recapture: captureSquare(index) })
       .slice(0, 2)
       .map((t) => tacticRow(t));
@@ -291,10 +302,10 @@ function showEngine() {
     $("#heading").append(chip);
   }
   $("#board .badge")?.remove();
-  if (isError(grade)) $(`#board [data-square=${move.to}]`).append(badge(grade));
+  if (isMarked(grade)) $(`#board [data-square=${move.to}]`).append(badge(grade));
   const tactics = tacticRows(grade);
   const notes = move ? data.notes.slice(0, tactics.length ? 2 : 3) : ["기물을 누르고 표시된 칸을 누르면 돼요. 화살표가 최선수예요."];
-  if (grade?.loss >= 5) {
+  if (grade?.bad) {
     const best = new Chess(move.before).move(grade.before.moves[0]);
     notes.unshift(`${best.san}가 더 좋았어요 (${text(grade.before)} → ${value})`);
   }
@@ -306,13 +317,18 @@ function showEngine() {
   let ready = 0;
   for (let n = 0; n <= record.moves.length; n++) {
     const entry = cache.get(keyOf(n));
+    const g = verdict(n),
+      m = record.moves[n - 1];
+    const cell = cells[n - 1];
+    if (cell) {
+      cell.querySelector(".badge")?.remove();
+      if (isMarked(g)) cell.children[0].after(badge(g));
+    }
     if (!entry) {
       points.push(null);
       continue;
     }
     ready++;
-    const g = verdict(n),
-      m = record.moves[n - 1];
     const shown = entry.over || text(entry.lines[0]);
     points.push({
       cp: entry.lines[0].cp,
@@ -320,12 +336,7 @@ function showEngine() {
       label: m ? numbered(m, true) + (g ? " · " + g.name : "") : "시작",
       error: isError(g) ? g.kind : "",
     });
-    const cell = cells[n - 1];
-    if (cell) {
-      cell.querySelector(".badge")?.remove();
-      if (isError(g)) cell.children[0].after(badge(g));
-      cell.lastChild.textContent = shown;
-    }
+    if (cell) cell.lastChild.textContent = shown;
   }
   graph.update(points, index);
   $("#progress").textContent =
@@ -468,7 +479,7 @@ $("#import").onclick = () => {
   go(record.moves.length);
 };
 go(0);
-import("./openings.json").then((file) => {
-  book = buildBook(file.default);
+setTimeout(() => {
+  book = buildBook();
   showEngine();
 });

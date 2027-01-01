@@ -5,20 +5,51 @@ const names = Object.fromEntries([..."pnbrqk"].map((c, i) => [c, KOREAN[i + 1]])
 
 export const winChance = (cp) => 100 / (1 + Math.exp(-WIN_SLOPE * cp));
 
-// 둔 쪽이 잃은 예상 승률로 수의 등급을 정한다. lines는 두기 전 국면의 상위 수순, after는 둔 뒤의 점수다.
-// book: 이론에 있는 수, forced: 합법수가 하나뿐
-export function judge(color, lan, lines, after, { book, forced } = {}) {
+// 등급 기준. 승률(%p)이나 평가치(cp) 중 하나라도 이만큼 떨어지면 해당한다.
+// 승률만 보면 이미 지는 국면에서 퀸을 거저 줘도 몇 %p밖에 떨어지지 않아 평가치도 함께 본다.
+const ERRORS = [
+  { name: "큰 실수", kind: "blunder", mark: "??", chance: 20, cp: 500 },
+  { name: "실수", kind: "mistake", mark: "?", chance: 10, cp: 300 },
+  { name: "아쉬운 수", kind: "slip", mark: "?!", chance: 5, cp: 150 },
+];
+const MATE_CP = 1500; // 메이트는 최소한 이 정도 평가치로 본다.
+const SAFE = 90; // 두고 나서도 승률이 이 이상이면 평가치가 떨어져도 아쉬운 수까지만 준다.
+
+// 유일수: 이 수는 버틸 만한 국면(HOLD 이상)을 만들고, 차선수는 실수(GAP%p 이상 손해)이며 승세(WINNING)도 아니다.
+const GAP = 10,
+  HOLD = 35,
+  WINNING = 70;
+
+// 수의 등급을 정한다. lines는 두기 전 국면의 상위 수순, after는 둔 뒤의 점수이며 모두 백 기준이다.
+// book: 이론에 있는 수, forced: 합법수가 하나뿐, exchange: 기물 교환 중의 당연한 포획
+export function judge(color, lan, lines, after, { book, forced, exchange } = {}) {
+  if (book) return { name: "이론수", kind: "book", mark: "📖" };
+  if (forced) return { name: "강제수", kind: "forced", mark: "→" };
   const sign = color === "w" ? 1 : -1;
-  const lost = (cp) => (winChance(lines[0].cp) - winChance(cp)) * sign;
-  const loss = lost(after);
-  const best = lines[0].moves[0] === lan;
-  if (forced) return { name: "강제수", kind: "forced", mark: "→", loss: 0 };
-  if (book && (best || loss < 15)) return { name: "이론수", kind: "book", mark: "📖", loss: 0 };
-  if (best) return { name: "최선수", kind: "best", mark: "★", loss: 0 };
-  if (loss >= 15) return { name: "큰 실수", kind: "blunder", mark: "??", loss };
-  if (loss >= 10) return { name: "실수", kind: "mistake", mark: "?", loss };
-  if (loss >= 5) return { name: "아쉬운 수", kind: "slip", mark: "?!", loss };
-  return { name: "좋은 수", kind: "good", mark: "✓", loss };
+  const chance = (cp) => winChance(cp * sign);
+  const [first, second] = lines;
+  if (first.moves[0] === lan) {
+    const only =
+      second && !exchange && chance(first.cp) - chance(second.cp) >= GAP &&
+      chance(first.cp) >= HOLD && chance(second.cp) < WINNING;
+    return only ? { name: "유일수", kind: "only", mark: "!" } : { name: "최선수", kind: "best", mark: "★" };
+  }
+  const fell = chance(first.cp) - chance(after);
+  const dropped = cpDrop(first.cp * sign, after * sign);
+  for (const { name, kind, mark, chance: limit, cp } of ERRORS) {
+    if (fell >= limit || (dropped >= cp && (kind === "slip" || chance(after) < SAFE)))
+      return { name, kind, mark, bad: true };
+  }
+  return { name: "좋은 수", kind: "good", mark: "✓" };
+}
+
+// 둔 쪽 기준 평가치 하락폭. 메이트는 비교할 수 있는 크기로 줄인다.
+function cpDrop(before, after) {
+  const mate = (cp) => Math.abs(cp) >= 10000;
+  if (mate(before) && mate(after)) return before > 0 && after < 0 ? 2 * MATE_CP : 0;
+  if (mate(before)) return before > 0 ? Math.max(MATE_CP, after) - after : 0;
+  if (mate(after)) return after < 0 ? before - Math.min(-MATE_CP, before) : 0;
+  return before - after;
 }
 
 // 항목 점수를 가장 크게 바꾼 근거 하나를 고른다.

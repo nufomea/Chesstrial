@@ -1,5 +1,4 @@
 import test from "node:test";
-import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { Chess } from "chess.js";
 import { Position, uci } from "./src/position.js";
@@ -146,24 +145,45 @@ for (const [pgn, match] of [
     );
   });
 const lines = (...cps) => cps.map((cp, i) => ({ cp, moves: [["a", "b", "c"][i]] }));
+const grade = (...args) => judge(...args).name;
 test("수의 등급은 둔 쪽의 손해로 정한다", () => {
-  const grade = (...args) => judge(...args).name;
   assert.equal(grade("w", "x", lines(0), -400), "큰 실수");
   assert.equal(grade("b", "x", lines(0), -400), "좋은 수");
   assert.equal(grade("b", "x", lines(0), 400), "큰 실수");
-  assert.equal(grade("w", "x", lines(1500), 1200), "좋은 수");
+  assert.equal(grade("w", "x", lines(0), -140), "실수");
+  assert.equal(grade("w", "x", lines(0), -50), "아쉬운 수");
+  assert.equal(grade("w", "x", lines(0), -30), "좋은 수");
 });
-test("강제수는 합법수가 하나뿐일 때 준다", () => {
-  assert.equal(judge("w", "a", lines(50), 50, { forced: true }).name, "강제수");
-  assert.equal(judge("w", "a", lines(50), 50).name, "최선수");
+test("지는 국면에서도 평가치가 크게 떨어지면 실수다", () => {
+  assert.equal(grade("w", "x", lines(-500), -1400), "큰 실수");
+  assert.equal(grade("b", "x", lines(900), 1900), "큰 실수");
+  assert.equal(grade("w", "x", lines(-600), -950), "실수");
+  assert.equal(grade("w", "x", lines(-500), -10000), "큰 실수");
+  assert.equal(grade("w", "x", lines(-2000), -10000), "좋은 수");
 });
-test("이론수는 이론에 있고 큰 실수가 아닐 때 준다", () => {
-  assert.equal(judge("w", "x", lines(50), -20, { book: true }).name, "이론수");
-  assert.equal(judge("w", "x", lines(50), -400, { book: true }).name, "큰 실수");
+test("여전히 이기고 있으면 평가치가 떨어져도 아쉬운 수까지만 준다", () => {
+  assert.equal(grade("w", "x", lines(2000), 1100), "아쉬운 수");
+  assert.equal(grade("w", "x", lines(10000), 1500), "좋은 수");
+  assert.equal(grade("w", "x", lines(10000), 0), "큰 실수");
 });
+test("유일수는 강제수와 교환이 아니면서 차선수가 크게 나쁠 때만 준다", () => {
+  assert.equal(grade("w", "a", lines(50, -200), 50), "유일수");
+  assert.equal(grade("b", "a", lines(-50, 200), -50), "유일수");
+  assert.equal(grade("w", "a", lines(50, 30), 50), "최선수");
+  assert.equal(grade("w", "a", lines(50), 50), "최선수");
+  assert.equal(grade("w", "a", lines(600, 300), 600), "최선수");
+  assert.equal(grade("w", "a", lines(-400, -900), -400), "최선수");
+  assert.equal(grade("w", "a", lines(50, -200), 50, { exchange: true }), "최선수");
+  assert.equal(grade("w", "a", lines(50, -200), 50, { forced: true }), "강제수");
+});
+test("이론에 있는 수는 손해와 상관없이 이론수다", () => {
+  assert.equal(grade("w", "x", lines(50), -400, { book: true }), "이론수");
+  assert.equal(grade("w", "x", undefined, undefined, { book: true, forced: true }), "이론수");
+});
+const book = buildBook();
+const fenOf = (pgn) => replay(parse(pgn), parse(pgn).moves.length).fen();
 test("오프닝 표는 수 순서가 달라도 같은 국면을 찾는다", () => {
-  const book = buildBook(JSON.parse(readFileSync(new URL("./src/openings.json", import.meta.url))));
-  const at = (pgn) => lookup(book, replay(parse(pgn), parse(pgn).moves.length).fen());
+  const at = (pgn) => lookup(book, fenOf(pgn));
   assert.match(at("1. e4 e5 2. Nf3 Nc6 3. Bb5").name, /루이 로페즈/);
   assert.ok(at("1. e4 c5").moves.has("g1f3"));
   assert.equal(at("1. d4 Nf6 2. c4 e6 3. Nc3 Bb4").name, at("1. c4 e6 2. Nc3 Nf6 3. d4 Bb4").name);

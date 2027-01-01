@@ -1,3 +1,4 @@
+import openings from "./openings.json" with { type: "json" };
 import { Position, uci } from "./position.js";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -42,7 +43,7 @@ export function koreanName(full) {
 const keyOf = (pos) => pos.h1 + "," + pos.h2;
 
 // 수순이 아니라 국면으로 찾으므로 수 순서가 바뀌어도 이론수로 인식한다.
-export function buildBook(tree) {
+export function buildBook(tree = openings) {
   const book = new Map();
   const pos = new Position(START);
   const walk = (node) => {
@@ -54,10 +55,10 @@ export function buildBook(tree) {
       entry.name = koreanName(node._.slice(4));
     }
     let lines = node._ ? 1 : 0;
-    const legal = pos.legal();
+    const list = pos.moves();
     for (const text in node) {
       if (text === "_") continue;
-      pos.make(legal.find((m) => uci(m) === text));
+      pos.make(list.find((m) => uci(m) === text));
       const below = walk(node[text]);
       pos.undo();
       entry.moves.set(text, (entry.moves.get(text) || 0) + below);
