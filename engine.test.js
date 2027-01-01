@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import createDolus from "./src/dolus/dolus.js";
+import { Tree, movesTo } from "./src/tree.js";
 import { pick } from "./src/engine.js";
 import { Match } from "./src/match.js";
 import test from "node:test";
@@ -298,6 +299,39 @@ test("Dolus 3 WebAssembly가 원본과 같은 수와 점수를 낸다", async ()
     engine.HEAPU8.set(net, at);
     assert.equal(engine.ccall("load", "number", ["number", "number"], [at, net.length]), 1);
     const best = engine.ccall("go", "string", ["string", "string", "number", "number", "number"], [fen, moves, 0, 12, 0]);
+    const pv = last.pop().split(" ");
     assert.deepEqual([best, ...last], expected);
+    assert.equal(pv[0], best);
+    const game = new Chess(fen);
+    for (const move of [...moves.split(" ").filter(Boolean), ...pv]) game.move(move);
   }
+});
+
+test("만약의 수순은 본 수순을 바꾸지 않고 갈라진다", () => {
+  const game = new Chess();
+  for (const m of ["e4", "e5", "Nf3", "Nc6"]) game.move(m);
+  const moves = game.history({ verbose: true });
+  const tree = new Tree(moves[0].before, moves);
+  const main = () => tree.line().slice(1).map((n) => n.move.san).join(" ");
+  const e4 = tree.root.children[0];
+  const play = (node, san) => tree.add(node, new Chess(node.move.after).move(san));
+  assert.equal(play(e4, "e5"), e4.children[0]);
+  const c5 = play(e4, "c5");
+  const nf3 = play(c5, "Nf3");
+  const nc3 = play(c5, "Nc3");
+  const end = play(tree.line().at(-1), "Bb5"); // 끝난 기보 뒤에 둔 수도 본 수순이 아니다.
+  assert.ok(![c5, nf3, nc3, end].some((n) => n.main));
+  assert.equal(main(), "e4 e5 Nf3 Nc6");
+  assert.deepEqual(tree.line(c5).slice(1).map((n) => n.move.san), ["e4", "c5", "Nf3"]);
+  assert.deepEqual(movesTo(nc3).map((m) => m.san), ["e4", "c5", "Nc3"]);
+  assert.equal(nc3.key, moves[0].before + "|e2e4 c7c5 b1c3");
+  tree.remove(e4);
+  tree.remove(c5);
+  assert.equal(main(), "e4 e5 Nf3 Nc6");
+  assert.equal(tree.all().length, 6);
+  const free = new Tree(moves[0].before);
+  let node = free.root;
+  for (const m of moves) node = free.add(node, m);
+  assert.equal(free.line().length, 5);
+  assert.ok(free.line().every((n) => n.main));
 });

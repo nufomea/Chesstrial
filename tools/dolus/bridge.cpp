@@ -9,8 +9,8 @@
 
 using namespace dolus;
 
-// 반복마다 { 깊이, 차례 기준 점수, 메이트까지 남은 수(없으면 0) }를 알린다.
-EM_JS(void, report, (int depth, int cp, int mate), { Module.onDepth?.(depth, cp, mate); });
+// 반복마다 { 깊이, 차례 기준 점수, 메이트까지 남은 수(없으면 0), 최선 수순(공백으로 나눈 UCI 수) }를 알린다.
+EM_JS(void, report, (int depth, int cp, int mate, const char* pv), { Module.onDepth?.(depth, cp, mate, UTF8ToString(pv)); });
 
 static int mate_of(core::Value v) {
     if (v >= core::MATE_IN_MAX_PLY) return (core::VALUE_MATE - v + 1) / 2;
@@ -53,7 +53,10 @@ EMSCRIPTEN_KEEPALIVE const char* go(const char* fen, const char* moves, int ms, 
     limits.time_ms = ms;
     limits.depth = depth;
     const auto result = engine().go(fen, list, limits, [](const search::IterationInfo& it) {
-        if (it.bound == core::BOUND_EXACT) report(it.depth, it.score_stm, mate_of(it.score_stm));
+        if (it.bound != core::BOUND_EXACT) return;
+        std::string pv;
+        for (const core::Move m : it.pv) pv += (pv.empty() ? "" : " ") + game::to_uci(m);
+        report(it.depth, it.score_stm, mate_of(it.score_stm), pv.c_str());
     });
     if (result.ok && result.best != core::MOVE_NONE) best = game::to_uci(result.best);
     return best.c_str();

@@ -169,6 +169,19 @@ export class Board {
       easing: "cubic-bezier(.5,0,.3,1)",
     });
   }
+  // move를 무른다. chess는 무른 뒤의 상태, last는 그 앞의 수다.
+  back(chess, move, last) {
+    this.set(chess, last);
+    const pairs = [[move.to, move.from]];
+    const rank = move.from[1];
+    if (move.isKingsideCastle()) pairs.push(["f" + rank, "h" + rank]);
+    if (move.isQueensideCastle()) pairs.push(["d" + rank, "a" + rank]);
+    for (const [from, to] of pairs) {
+      const { node } = this.men.get(to);
+      this.put(node, from);
+      this.slide(node, to);
+    }
+  }
   strike(man, square, move, effect) {
     const [x1, y1] = this.spot(move.from),
       [x2, y2] = this.spot(move.to);

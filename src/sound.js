@@ -58,6 +58,7 @@ const SOUNDS = {
   sand: () => (hiss("bandpass", 2600, 5200, 1.1, 0.28), hiss("highpass", 5200, 3600, 0.8, 0.1, 0.15)),
   topple: () => (tone(210, 80, 0.1, 0.35), hiss("lowpass", 1400, 300, 0.1, 0.35)),
   mate: () => (tone(75, 32, 1.1, 0.8), hiss("lowpass", 500, 60, 0.9, 0.6)),
+  back: () => (hiss("bandpass", 700, 2400, 0.11, 0.35), tone(110, 210, 0.1, 0.22)),
   start: () => (tone(440, 440, 0.14, 0.12), tone(660, 660, 0.25, 0.12, 0.12)),
 };
 export function sound(name) {

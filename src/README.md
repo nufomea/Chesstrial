@@ -54,6 +54,10 @@ negamax 탐색이다. 점수는 내부에서 둘 차례인 쪽 기준이고 결�
 
 MODELS에 등록한 엔진을 분석과 대국에서 고를 수 있다. choose는 대국에서 둘 수 하나를 고른다. 탐색을 Worker에서 실행한다. 새 요청이 오면 진행 중인 Worker를 종료한다. 반복 판정을 위해 시작 FEN과 진행 전체를 전달한다.
 
+### src/tree.js
+
+분석의 수순을 나무로 보관한다. 본 수순(main)은 바뀌지 않고, 다른 수는 만약의 가지가 된다. 분석 결과는 마디의 key로 찾는다.
+
 ### src/dolus/
 
 tools/dolus/build.sh가 만든 결과물(dolus.js, dolus.wasm)과 망 파일이므로 직접 고치지 않는다. worker.js만 손으로 쓴 연결 코드다. 엔진이나 망을 바꾸면 engine.test.js의 기대값을 원본 엔진으로 다시 구한다.

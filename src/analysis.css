@@ -103,6 +103,12 @@ section article {
   stroke-width: 2;
   stroke-linejoin: round;
 }
+#graph .base {
+  fill: none;
+  stroke: var(--soft);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+}
 #graph circle {
   stroke: var(--card);
   stroke-width: 2;
@@ -394,9 +400,8 @@ details p {
     padding: 16px;
   }
 }
-/* 평가치만 내는 엔진을 고르면 해석에 해당하는 부분을 숨긴다. */
+/* 평가치와 수순만 내는 엔진을 고르면 해석에 해당하는 부분을 숨긴다. */
 .analysis.plain .explained,
-.analysis.plain #arrow,
 .analysis.plain #opening {
   display: none;
 }
@@ -417,4 +422,52 @@ select {
   background: var(--raised);
   color: inherit;
   font: inherit;
+}
+/* 만약의 수순 */
+#variation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 8px 8px 8px 14px;
+  border: 1px solid #9a80ff66;
+  border-radius: 12px;
+  background: #262344;
+  font-size: 14px;
+}
+.branch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  margin: 3px 0 5px 30px;
+  padding: 2px 4px 2px 8px;
+  border-left: 3px solid var(--black-side);
+  border-radius: 0 10px 10px 0;
+  background: #9a80ff1a;
+}
+.branch .branch {
+  flex-basis: 100%;
+  margin-left: 8px;
+}
+.branch > b {
+  font-size: 12px;
+  color: #b9a8ff;
+}
+#history .branch button {
+  gap: 5px;
+  min-height: 34px;
+  padding: 0 7px;
+  font-size: 13px;
+}
+#history .branch .erase {
+  color: var(--soft);
+  font-size: 16px;
+}
+.legend .dashed {
+  height: 0;
+  border-radius: 0;
+  border-top: 2px dashed var(--soft);
+  vertical-align: middle;
 }
