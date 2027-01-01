@@ -5,7 +5,7 @@ import { explain, judge, winChance } from "./explain.js";
 import { Engine, MODELS } from "./engine.js";
 import { buildBook, lookup } from "./openings.js";
 import { Position, uci } from "./position.js";
-import { findTactics, MEANING } from "./tactics.js";
+import { findTactics, isSacrifice, MEANING } from "./tactics.js";
 import { Graph } from "./graph.js";
 import { Board } from "./board.js";
 import { Tree, movesTo } from "./tree.js";
@@ -142,16 +142,33 @@ function factsOf(node) {
 // 이 수를 두기 직전에 상대가 기물을 잡은 칸
 const captureSquare = ({ parent }) => (parent.move?.captured ? parent.move.to : undefined);
 
+const sacrifices = new Map();
+function sacrificed({ before, lan }) {
+  const key = before + lan;
+  if (!sacrifices.has(key)) sacrifices.set(key, isSacrifice(before, lan));
+  return sacrifices.get(key);
+}
+// 얕게 읽은 점수는 출렁이므로 탁월수를 가리지 않는다.
+const settled = (entry) => entry?.done || entry?.depth >= 8;
+// 같은 기준으로 등급을 매기도록 점수를 기본 엔진의 단위로 맞춘다. 메이트는 그대로 둔다.
+const level = (cp) => (Math.abs(cp) >= 10000 ? cp : cp * model.scale);
+
 function verdict(node) {
   const { move, parent } = node;
-  if (!model.explains || !move) return null;
-  const lines = cache.get(parent.key)?.lines;
-  const before = lines?.length ? lines : null,
-    after = cache.get(node.key)?.lines[0];
-  const known = { ...factsOf(node), book: !!lookup(book, move.after) };
+  if (!move) return null;
+  const was = cache.get(parent.key),
+    now = cache.get(node.key);
+  const before = was?.lines.length ? was.lines : null,
+    after = now?.lines[0];
+  const known = {
+    ...factsOf(node),
+    book: !!lookup(book, move.after),
+    sacrifice: () => sacrificed(move),
+    settled: settled(was) && settled(now),
+  };
   // 이론수와 강제수는 엔진을 기다리지 않고 정해진다.
   if (!known.book && !known.forced && (!before || !after)) return null;
-  return { ...judge(move.color, move.lan, before, after?.cp, known), before: before?.[0], after };
+  return { ...judge(move.color, move.lan, before?.map((l) => ({ ...l, cp: level(l.cp) })), after && level(after.cp), known), before: before?.[0], after };
 }
 
 // 지금까지 지나온 마지막 오프닝 이름
@@ -194,7 +211,7 @@ function showEngine() {
   const result = cache.get(current.key);
   const main = result?.lines[0];
   const value = !main ? (result?.failed ? "오류" : "…") : result.over === "메이트" ? "메이트" : text(main);
-  const white = main ? winChance(main.cp * model.scale) : 50;
+  const white = main ? winChance(level(main.cp)) : 50;
   $("#score").textContent = value;
   $("#leader").textContent = !main
     ? result?.failed ? "엔진을 불러오지 못했어요" : "계산 중"
@@ -235,8 +252,7 @@ function showLines(result, main) {
       $("#lines").append(row);
       if (best === main) arrow(moves[0]);
     }
-  if (!model.explains) return;
-  if (main && !result.over) {
+  if (model.explains && main && !result.over) {
     const last = current.move;
     const plan = findTactics(game.fen(), main.moves, { plies: 5, recapture: last?.captured && last.to })[0];
     if (plan) $("#lines").append(tacticRow(plan, sanLine(main)[plan.ply].san));
@@ -264,8 +280,11 @@ function showMove(value) {
     $("#heading").append(chip);
   }
   board.mark(move?.to, isMarked(grade) && badge(grade));
-  const tactics = tacticRows(grade);
-  const notes = move ? data.notes.slice(0, tactics.length ? 2 : 3) : ["기물을 누르고 표시된 칸을 누르면 돼요. 화살표가 최선수예요."];
+  // 전술과 평가 변화는 해석이 되는 엔진에서만 설명한다.
+  const tactics = model.explains ? tacticRows(grade) : [];
+  const notes = move ? (model.explains ? data.notes.slice(0, tactics.length ? 2 : 3) : []) : ["기물을 누르고 표시된 칸을 누르면 돼요. 화살표가 최선수예요."];
+  if (grade?.why)
+    notes.unshift(grade.why === "sacrifice" ? "기물을 내주고도 좋은 수예요" : `평가를 크게 끌어올렸어요 (${text(grade.before)} → ${value})`);
   if (grade?.bad) {
     const best = new Chess(move.before).move(grade.before.moves[0]);
     notes.unshift(`${best.san}가 더 좋았어요 (${text(grade.before)} → ${value})`);
@@ -455,6 +474,7 @@ function go(node) {
   showCriteria();
   $("#position").textContent = node.ply + " / " + (line.length - 1);
   $("#first").disabled = $("#prev").disabled = !node.ply;
+  $("#undo").disabled = !node.ply;
   $("#last").disabled = $("#next").disabled = node === line.at(-1);
   const first = line.find((n) => !n.main);
   $("#variation").hidden = !first;
@@ -473,6 +493,14 @@ $("#return").onclick = () => {
   const { parent } = line.find((n) => !n.main);
   line = tree.line(parent);
   go(parent);
+};
+// 보고 있는 수와 그 뒤를 지우고 그 자리에서 다시 둔다.
+$("#undo").onclick = () => {
+  const node = current;
+  const count = tree.all(node).length - 1;
+  if (count && !confirm(`${numbered(node.move, true)}와 그 뒤의 ${count}수를 지울까요?`)) return;
+  tree.remove(node);
+  go(node.parent);
 };
 document.addEventListener("keydown", (e) => {
   if ($("main[data-view=analysis]").hidden || e.target.matches("textarea") || $("dialog[open]")) return;

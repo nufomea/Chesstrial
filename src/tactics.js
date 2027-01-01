@@ -230,3 +230,29 @@ export function findTactics(fen, moves, { plies = 1, recapture } = {}) {
       if (!found.some((t) => t.kind === tactic.kind)) found.push({ ...tactic, move: moves[i] });
   return found;
 }
+
+// 둔 수로 내주는 기물(cp). 상대의 가장 큰 포획에서 곧바로 되찾을 몫과 이 수로 잡은 기물을 뺀다.
+function offered(pos, m) {
+  const worth = (m) => VALUE[isEnPassant(m) ? P : pos.board[to(m)] & 7] + (promo(m) ? VALUE[promo(m)] - VALUE[P] : 0);
+  const taken = worth(m);
+  pos.make(m);
+  let worst = 0;
+  for (const reply of pos.legal()) {
+    const lost = worth(reply);
+    if (lost <= worst || pos.see(reply) <= 0) continue;
+    pos.make(reply);
+    const back = Math.max(0, ...pos.legal().filter(worth).map((r) => pos.see(r)));
+    pos.undo();
+    worst = Math.max(worst, lost - back);
+  }
+  pos.undo();
+  return worst - taken;
+}
+// 폰 하나보다 분명히 큰 기물을 스스로 내주었는지. 무엇을 두어도 잃을 기물이면 희생이 아니다.
+const SACRIFICE = 150;
+export function isSacrifice(fen, lan) {
+  const pos = new Position(fen);
+  const legal = pos.legal();
+  const played = legal.find((m) => uci(m) === lan);
+  return offered(pos, played) >= SACRIFICE && legal.some((m) => m !== played && offered(pos, m) < SACRIFICE / 2);
+}

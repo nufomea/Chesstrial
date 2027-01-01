@@ -20,22 +20,38 @@ const GAP = 10,
   HOLD = 35,
   WINNING = 70;
 
+// 탁월수: 실수의 반대로 크게 올렸거나(RISE), 기물을 내주고도 최선에 가깝고(CLOSE%p 이내) 나쁘지 않은(EVEN 이상) 수.
+// 이미 이긴 국면(SAFE)에서는 그 수만 만드는 메이트 희생만 인정한다.
+const RISE = { chance: 10, cp: 300 },
+  CLOSE = 3,
+  EVEN = 45;
+
 // 수의 등급을 정한다. lines는 두기 전 국면의 상위 수순, after는 둔 뒤의 점수이며 모두 백 기준이다.
 // book: 이론에 있는 수, forced: 합법수가 하나뿐, exchange: 기물 교환 중의 당연한 포획
-export function judge(color, lan, lines, after, { book, forced, exchange } = {}) {
+// sacrifice: 기물을 내주는 수인지 알려 주는 함수, settled: 두 점수를 충분히 깊게 읽었는지
+export function judge(color, lan, lines, after, { book, forced, exchange, sacrifice, settled } = {}) {
   if (book) return { name: "이론수", kind: "book", mark: "📖" };
   if (forced) return { name: "강제수", kind: "forced", mark: "→" };
   const sign = color === "w" ? 1 : -1;
   const chance = (cp) => winChance(cp * sign);
   const [first, second] = lines;
+  const fell = chance(first.cp) - chance(after);
+  const dropped = cpDrop(first.cp * sign, after * sign);
+  if (settled) {
+    const rose =
+      !exchange && chance(first.cp) < SAFE && chance(after) >= HOLD &&
+      (-fell >= RISE.chance || cpDrop(after * sign, first.cp * sign) >= RISE.cp);
+    const mates = (cp) => cp * sign >= 10000;
+    const needed = second ? chance(second.cp) < SAFE || (mates(after) && !mates(second.cp)) : chance(first.cp) < SAFE;
+    const given = needed && fell < CLOSE && chance(after) >= EVEN && sacrifice?.();
+    if (rose || given) return { name: "탁월수", kind: "brilliant", mark: "!!", why: given ? "sacrifice" : "rise" };
+  }
   if (first.moves[0] === lan) {
     const only =
       second && !exchange && chance(first.cp) - chance(second.cp) >= GAP &&
       chance(first.cp) >= HOLD && chance(second.cp) < WINNING;
     return only ? { name: "유일수", kind: "only", mark: "!" } : { name: "최선수", kind: "best", mark: "★" };
   }
-  const fell = chance(first.cp) - chance(after);
-  const dropped = cpDrop(first.cp * sign, after * sign);
   for (const { name, kind, mark, chance: limit, cp } of ERRORS) {
     if (fell >= limit || (dropped >= cp && (kind === "slip" || chance(after) < SAFE)))
       return { name, kind, mark, bad: true };

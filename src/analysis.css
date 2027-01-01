@@ -183,6 +183,9 @@ i.black {
 .badge.book {
   background: #f3e3c3;
 }
+.badge.brilliant {
+  background: #14a89a;
+}
 .badge.only {
   background: var(--arrow);
 }
@@ -206,6 +209,9 @@ i.black {
 }
 .chip.book {
   background: #40372a;
+}
+.chip.brilliant {
+  background: #0e4540;
 }
 .chip.only {
   background: #16345a;
@@ -400,9 +406,8 @@ details p {
     padding: 16px;
   }
 }
-/* 평가치와 수순만 내는 엔진을 고르면 해석에 해당하는 부분을 숨긴다. */
-.analysis.plain .explained,
-.analysis.plain #opening {
+/* 해석이 안 되는 엔진을 고르면 평가 기준을 숨긴다. */
+.analysis.plain .explained {
   display: none;
 }
 .model {

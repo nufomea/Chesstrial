@@ -95,7 +95,7 @@
         </nav>
         <div class="tools">
           <label class="model">엔진 <select id="model"></select></label>
-          <button id="load">PGN 불러오기</button><button id="reset">새 판</button
+          <button id="undo">이 수부터 지우기</button><button id="load">PGN 불러오기</button><button id="reset">새 판</button
           ><button id="turnaround">보드 뒤집기</button>
         </div>
         <article>
@@ -110,8 +110,8 @@
           <small class="legend">
             <span><i class="white"></i>백 유리</span>
             <span><i class="black"></i>흑 유리</span>
-            <span class="explained"><i class="mistake"></i>실수</span>
-            <span class="explained"><i class="blunder"></i>큰 실수</span>
+            <span><i class="mistake"></i>실수</span>
+            <span><i class="blunder"></i>큰 실수</span>
             <span id="compared" hidden><i class="dashed"></i>본 수순</span>
           </small>
         </article>
@@ -123,9 +123,9 @@
             <small id="depth"></small>
           </div>
           <div id="lines"></div>
-          <div id="theory" class="explained"></div>
+          <div id="theory"></div>
         </article>
-        <article class="explained" aria-live="polite">
+        <article aria-live="polite">
           <h2 id="heading"></h2>
           <div id="notes"></div>
         </article>

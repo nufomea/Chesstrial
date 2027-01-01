@@ -12,7 +12,7 @@ import { weights } from "./src/weights.js";
 import { search } from "./src/search.js";
 import { explain, judge } from "./src/explain.js";
 import { buildBook, lookup } from "./src/openings.js";
-import { findTactics, MEANING } from "./src/tactics.js";
+import { findTactics, isSacrifice, MEANING } from "./src/tactics.js";
 import { parse, replay } from "./src/record.js";
 
 const START = new Chess().fen();
@@ -293,15 +293,17 @@ test("Dolus 3 WebAssembly가 원본과 같은 수와 점수를 낸다", async ()
     ["r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1", "", ["d5e6", 12, -121, 0]],
     [new Chess().fen(), "e2e4 e7e5 g1f3 b8c6 f1c4 c6d4", ["d2d3", 12, 43, 0]],
   ]) {
-    let last;
-    const engine = await createDolus({ wasmBinary: file("dolus.wasm"), onDepth: (...args) => (last = args) });
+    let last, second;
+    const engine = await createDolus({ wasmBinary: file("dolus.wasm"), onDepth: (...args) => (last = args), onSecond: (...args) => (second = args) });
     const at = engine._malloc(net.length);
     engine.HEAPU8.set(net, at);
     assert.equal(engine.ccall("load", "number", ["number", "number"], [at, net.length]), 1);
-    const best = engine.ccall("go", "string", ["string", "string", "number", "number", "number"], [fen, moves, 0, 12, 0]);
+    const best = engine.ccall("go", "string", ["string", "string", "number", "number", "number", "number"], [fen, moves, 0, 12, 0, 0]);
     const pv = last.pop().split(" ");
     assert.deepEqual([best, ...last], expected);
     assert.equal(pv[0], best);
+    assert.notEqual(second[2], best);
+    assert.ok(second[0] <= last[1]);
     const game = new Chess(fen);
     for (const move of [...moves.split(" ").filter(Boolean), ...pv]) game.move(move);
   }
@@ -325,7 +327,6 @@ test("만약의 수순은 본 수순을 바꾸지 않고 갈라진다", () => {
   assert.deepEqual(tree.line(c5).slice(1).map((n) => n.move.san), ["e4", "c5", "Nf3"]);
   assert.deepEqual(movesTo(nc3).map((m) => m.san), ["e4", "c5", "Nc3"]);
   assert.equal(nc3.key, moves[0].before + "|e2e4 c7c5 b1c3");
-  tree.remove(e4);
   tree.remove(c5);
   assert.equal(main(), "e4 e5 Nf3 Nc6");
   assert.equal(tree.all().length, 6);
@@ -334,4 +335,47 @@ test("만약의 수순은 본 수순을 바꾸지 않고 갈라진다", () => {
   for (const m of moves) node = free.add(node, m);
   assert.equal(free.line().length, 5);
   assert.ok(free.line().every((n) => n.main));
+});
+
+test("본 수순의 수를 지우면 그 자리부터 다시 이어 간다", () => {
+  const game = new Chess();
+  for (const m of ["e4", "e5", "Nf3", "Nc6"]) game.move(m);
+  const tree = new Tree(START, game.history({ verbose: true }));
+  const main = () => tree.line().slice(1).map((n) => n.move.san).join(" ");
+  const play = (node, san) => tree.add(node, new Chess(node.move.after).move(san));
+  const e5 = tree.line()[2];
+  const nc3 = play(e5, "Nc3");
+  tree.remove(tree.line()[3]);
+  assert.equal(main(), "e4 e5");
+  assert.equal(play(e5, "Nc3"), nc3);
+  play(nc3, "Nf6");
+  assert.equal(main(), "e4 e5 Nc3 Nf6");
+  assert.ok(!play(e5, "d4").main);
+});
+test("기물을 스스로 내준 수만 희생이다", () => {
+  const at = (pgn, lan) => isSacrifice(fenOf(pgn), lan);
+  const legal = "1. e4 e5 2. Nf3 d6 3. Bc4 Bg4 4. Nc3 g6";
+  assert.ok(at(legal, "f3e5")); // 레갈: 퀸을 내준다.
+  assert.ok(!at(legal, "d2d3"));
+  assert.ok(at("1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 d5 5. exd5 Nxd5", "g5f7")); // 프라이드 리버
+  assert.ok(!at("1. e4 d5 2. exd5", "d8d5"));
+  assert.ok(!at("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6", "b5c6")); // 교환
+  assert.ok(at("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6", "b5a6"));
+});
+test("크게 올린 수와 희생이면서 좋은 수는 탁월수다", () => {
+  const on = { settled: true, sacrifice: () => false };
+  const gift = { settled: true, sacrifice: () => true };
+  assert.equal(grade("w", "x", lines(0), 200, on), "탁월수");
+  assert.equal(grade("b", "x", lines(0), -200, on), "탁월수");
+  assert.equal(grade("w", "x", lines(0), 200), "좋은 수");
+  assert.equal(grade("w", "x", lines(0), 200, { ...on, exchange: true }), "좋은 수");
+  assert.equal(grade("w", "x", lines(1000), 1500, on), "좋은 수");
+  assert.equal(grade("w", "x", lines(-900), -500, on), "좋은 수");
+  assert.equal(grade("w", "a", lines(100, 50), 100, gift), "탁월수");
+  assert.equal(grade("w", "a", lines(100, 50), 100, on), "최선수");
+  assert.equal(grade("w", "x", lines(100), -50, gift), "실수");
+  assert.equal(grade("w", "a", lines(-300, -400), -300, gift), "최선수");
+  assert.equal(grade("w", "a", lines(1500, 1400), 1500, gift), "최선수");
+  assert.equal(grade("w", "a", lines(10000, 1400), 10000, gift), "탁월수");
+  assert.equal(grade("w", "x", lines(0), 300, { ...gift, book: true }), "이론수");
 });
