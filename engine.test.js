@@ -153,18 +153,9 @@ test("수의 등급은 둔 쪽의 손해로 정한다", () => {
   assert.equal(grade("b", "x", lines(0), 400), "큰 실수");
   assert.equal(grade("w", "x", lines(1500), 1200), "좋은 수");
 });
-test("유일수는 강제수가 아니면서 차선수가 크게 나쁠 때만 준다", () => {
-  const grade = (...args) => judge(...args).name;
-  assert.equal(grade("w", "a", lines(50, -200), 50), "유일수");
-  assert.equal(grade("b", "a", lines(-50, 200), -50), "유일수");
-  assert.equal(grade("w", "a", lines(50, 30), 50), "최선수");
-  assert.equal(grade("w", "a", lines(50), 50), "최선수");
-  assert.equal(grade("w", "a", lines(600, 300), 600), "최선수");
-  assert.equal(grade("w", "a", lines(-400, -900), -400), "최선수");
-  assert.equal(grade("w", "a", lines(10000, 1500), 10000), "최선수");
-  assert.equal(grade("w", "a", lines(50, -200), 50, { forced: true }), "강제수");
-  assert.equal(grade("w", "a", lines(50, -200), 50, { recapture: true }), "최선수");
-  assert.equal(grade("w", "b", lines(50, -200), -200), "큰 실수");
+test("강제수는 합법수가 하나뿐일 때 준다", () => {
+  assert.equal(judge("w", "a", lines(50), 50, { forced: true }).name, "강제수");
+  assert.equal(judge("w", "a", lines(50), 50).name, "최선수");
 });
 test("이론수는 이론에 있고 큰 실수가 아닐 때 준다", () => {
   assert.equal(judge("w", "x", lines(50), -20, { book: true }).name, "이론수");

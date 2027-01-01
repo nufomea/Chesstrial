@@ -12,7 +12,7 @@ import { Graph } from "./graph.js";
 const $ = (selector) => document.querySelector(selector);
 const glyph = { p: "♟", n: "♞", b: "♝", r: "♜", q: "♛", k: "♚" };
 const FOCUS = { time: 5000, lines: 3 }; // 보고 있는 국면
-const REVIEW = { time: 400, lines: 2 }; // 그래프용 나머지 국면. 유일수 판정에 차선수가 필요하다.
+const REVIEW = { time: 400, lines: 1 }; // 그래프용 나머지 국면
 const LINE_LENGTH = 8;
 
 let record = { start: new Chess().fen(), moves: [] };
@@ -45,8 +45,6 @@ function element(tag, className, content) {
 }
 
 const isError = (grade) => grade?.kind === "mistake" || grade?.kind === "blunder";
-// 기보와 보드에는 눈여겨볼 수만 배지를 붙인다.
-const isNotable = (grade) => isError(grade) || grade?.kind === "only";
 function badge(grade) {
   const node = element("i", "badge " + grade.kind, grade.mark);
   node.ariaLabel = grade.name;
@@ -188,7 +186,6 @@ function verdict(n) {
   const grade = judge(move.color, move.lan, before, after.cp, {
     book: !!lookup(book, move.after),
     forced: isForced(move.before),
-    recapture: !!move.captured && captureSquare(n) === move.to,
   });
   return { ...grade, before: before[0], after };
 }
@@ -294,7 +291,7 @@ function showEngine() {
     $("#heading").append(chip);
   }
   $("#board .badge")?.remove();
-  if (isNotable(grade)) $(`#board [data-square=${move.to}]`).append(badge(grade));
+  if (isError(grade)) $(`#board [data-square=${move.to}]`).append(badge(grade));
   const tactics = tacticRows(grade);
   const notes = move ? data.notes.slice(0, tactics.length ? 2 : 3) : ["기물을 누르고 표시된 칸을 누르면 돼요. 화살표가 최선수예요."];
   if (grade?.loss >= 5) {
@@ -326,7 +323,7 @@ function showEngine() {
     const cell = cells[n - 1];
     if (cell) {
       cell.querySelector(".badge")?.remove();
-      if (isNotable(g)) cell.children[0].after(badge(g));
+      if (isError(g)) cell.children[0].after(badge(g));
       cell.lastChild.textContent = shown;
     }
   }

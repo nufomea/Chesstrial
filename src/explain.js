@@ -5,27 +5,16 @@ const names = Object.fromEntries([..."pnbrqk"].map((c, i) => [c, KOREAN[i + 1]])
 
 export const winChance = (cp) => 100 / (1 + Math.exp(-WIN_SLOPE * cp));
 
-// 유일수: 이 수는 버틸 만한 국면(HOLD 이상)을 만들고, 차선수는 실수(GAP%p 이상 손해)이며 승세(WINNING)도 아니다.
-const GAP = 10,
-  HOLD = 35,
-  WINNING = 70;
-
 // 둔 쪽이 잃은 예상 승률로 수의 등급을 정한다. lines는 두기 전 국면의 상위 수순, after는 둔 뒤의 점수다.
-// book: 이론에 있는 수, forced: 합법수가 하나뿐, recapture: 방금 잡힌 기물을 되잡는 수
-export function judge(color, lan, lines, after, { book, forced, recapture } = {}) {
+// book: 이론에 있는 수, forced: 합법수가 하나뿐
+export function judge(color, lan, lines, after, { book, forced } = {}) {
   const sign = color === "w" ? 1 : -1;
-  const chance = (cp) => winChance(cp * sign);
   const lost = (cp) => (winChance(lines[0].cp) - winChance(cp)) * sign;
   const loss = lost(after);
   const best = lines[0].moves[0] === lan;
   if (forced) return { name: "강제수", kind: "forced", mark: "→", loss: 0 };
   if (book && (best || loss < 15)) return { name: "이론수", kind: "book", mark: "📖", loss: 0 };
-  if (best) {
-    const [first, second] = lines;
-    if (!recapture && second && lost(second.cp) >= GAP && chance(first.cp) >= HOLD && chance(second.cp) < WINNING)
-      return { name: "유일수", kind: "only", mark: "!", loss: 0 };
-    return { name: "최선수", kind: "best", mark: "★", loss: 0 };
-  }
+  if (best) return { name: "최선수", kind: "best", mark: "★", loss: 0 };
   if (loss >= 15) return { name: "큰 실수", kind: "blunder", mark: "??", loss };
   if (loss >= 10) return { name: "실수", kind: "mistake", mark: "?", loss };
   if (loss >= 5) return { name: "아쉬운 수", kind: "slip", mark: "?!", loss };
