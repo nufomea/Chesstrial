@@ -1,3 +1,4 @@
+import openings from "./openings.json" with { type: "json" };
 import { Position, uci } from "./position.js";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -42,31 +43,81 @@ export function koreanName(full) {
 const keyOf = (pos) => pos.h1 + "," + pos.h2;
 
 // 수순이 아니라 국면으로 찾으므로 수 순서가 바뀌어도 이론수로 인식한다.
-export function buildBook(tree) {
+// 항목: { name, eco, side, cp, best, moves: 수 → { entry, lines } }  lines는 그 수를 지나는 이름 있는 수순의 수
+export function buildBook(tree = openings) {
   const book = new Map();
   const pos = new Position(START);
   const walk = (node) => {
     const key = keyOf(pos);
-    const entry = book.get(key) || { name: "", eco: "", moves: new Map() };
-    book.set(key, entry);
+    let entry = book.get(key);
+    if (!entry) {
+      const [cp, best] = (node.$ || "").split(" ");
+      entry = { name: "", eco: "", side: pos.side, cp: best ? +cp : null, best, moves: new Map() };
+      book.set(key, entry);
+    }
     if (node._) {
       entry.eco = node._.slice(0, 3);
       entry.name = koreanName(node._.slice(4));
     }
-    let lines = node._ ? 1 : 0;
-    const legal = pos.legal();
+    let total = node._ ? 1 : 0;
+    const list = pos.moves();
     for (const text in node) {
-      if (text === "_") continue;
-      pos.make(legal.find((m) => uci(m) === text));
-      const below = walk(node[text]);
+      if (text === "_" || text === "$") continue;
+      pos.make(list.find((m) => uci(m) === text));
+      const child = walk(node[text]);
       pos.undo();
-      entry.moves.set(text, (entry.moves.get(text) || 0) + below);
-      lines += below;
+      const lines = (entry.moves.get(text)?.lines || 0) + child.total;
+      entry.moves.set(text, { entry: child.entry, lines });
+      total += child.total;
     }
-    return lines;
+    return { entry, total };
   };
   walk(tree);
   return book;
 }
 
 export const lookup = (book, fen) => book?.get(keyOf(new Position(fen)));
+
+const TOLERANCE = 30; // 이론 밖의 최선수보다 이만큼 나빠도 이론수를 먼저 추천한다(cp).
+const PLAYABLE = 80; // 1순위보다 이 이상 나쁜 이론수는 추천하지 않는다.
+
+// 둘 차례인 쪽에 좋은 순서로 정렬한 후보. 점수는 백 기준이며 이론 끝에서부터 거슬러 올린 값이다.
+function candidates(entry) {
+  const sign = entry.side ? -1 : 1;
+  const list = [...entry.moves]
+    .map(([lan, child]) => ({ lan, entry: child.entry, cp: value(child.entry) }))
+    .filter((c) => c.cp !== null);
+  if (entry.best && !entry.moves.has(entry.best))
+    list.push({ lan: entry.best, entry: null, cp: entry.cp - sign * TOLERANCE });
+  list.sort((a, b) => sign * (b.cp - a.cp));
+  for (const c of list) if (!c.entry) c.cp = entry.cp;
+  return list;
+}
+function value(entry) {
+  if (entry.value === undefined) {
+    entry.value = entry.cp; // 수순이 되돌아오는 경우를 대비한 임시값
+    entry.value = candidates(entry)[0]?.cp ?? entry.cp;
+  }
+  return entry.value;
+}
+
+// 이론 국면이면 엔진이 쓸 추천 수순을, 표에 없으면 빈 배열을 반환한다.
+export function bookLines(book, fen, count) {
+  const root = lookup(book, fen);
+  if (!root) return [];
+  const sign = root.side ? -1 : 1;
+  const list = candidates(root);
+  return list
+    .filter((c) => sign * (list[0].cp - c.cp) <= PLAYABLE)
+    .slice(0, count)
+    .map(({ lan, entry, cp }) => {
+      const moves = [lan];
+      while (entry && moves.length < 12) {
+        const top = candidates(entry)[0];
+        if (!top) break;
+        moves.push(top.lan);
+        entry = top.entry;
+      }
+      return { cp: Math.abs(cp) >= 10000 ? Math.sign(cp) * 3000 : cp, mate: 0, moves };
+    });
+}

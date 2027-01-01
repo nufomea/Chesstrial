@@ -314,7 +314,7 @@ function aspire(depth, guess, excluded) {
 
 // 깊이를 1씩 늘리며 상위 수순을 찾는다. 점수는 백 기준이며 mate는 남은 수(음수면 흑의 메이트)다.
 export function search(position, options = {}) {
-  const { depth = 30, time = Infinity, nodes: limit = Infinity, lines = 1, onDepth } = options;
+  const { depth = 30, time = Infinity, nodes: limit = Infinity, lines = 1, skip = [], onDepth } = options;
   pos = position;
   nodes = 0;
   deadline = Date.now() + time;
@@ -325,13 +325,15 @@ export function search(position, options = {}) {
   killers.fill(0);
   const sign = pos.side ? -1 : 1;
   const saved = pos.stack.length;
-  const count = Math.min(lines, pos.legal().length);
+  const legal = pos.legal();
+  const skipped = legal.filter((m) => skip.includes(uci(m))); // 이미 평가를 아는 수
+  const count = Math.min(lines, legal.length - skipped.length);
   let result = { depth: 0, nodes: 0, lines: [] };
   if (!count) return result;
   try {
     for (let d = 1; d <= depth; d++) {
       const found = [];
-      const excluded = [];
+      const excluded = [...skipped];
       for (let i = 0; i < count; i++) {
         const value = aspire(d, result.lines[i]?.value, excluded);
         const moves = [...pv[0]];

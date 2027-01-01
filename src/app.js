@@ -5,7 +5,7 @@ import { parse, replay } from "./record.js";
 import { evaluate, score } from "./evaluate.js";
 import { explain, judge, winChance } from "./explain.js";
 import { Engine } from "./engine.js";
-import { buildBook, lookup } from "./openings.js";
+import { buildBook, bookLines, lookup } from "./openings.js";
 import { findTactics, MEANING } from "./tactics.js";
 import { Graph } from "./graph.js";
 
@@ -25,7 +25,7 @@ const focus = new Engine(),
   review = new Engine();
 const cache = new Map(); // 진행 → 엔진 분석
 const opened = new Set(); // 펼쳐 둔 평가 기준
-let book; // 국면 → 오프닝. 첫 화면을 늦추지 않도록 나중에 불러온다.
+let book; // 국면 → 오프닝. 첫 화면을 그린 뒤 만들고, 그때부터 분석한다.
 const graph = new Graph($("#graph"), $("#tip"), (i) => go(i));
 
 const uciMoves = (n) => record.moves.slice(0, n).map((m) => m.lan);
@@ -45,6 +45,8 @@ function element(tag, className, content) {
 }
 
 const isError = (grade) => grade?.kind === "mistake" || grade?.kind === "blunder";
+// 기보와 보드에는 실수와 이론수만 배지를 붙인다.
+const isMarked = (grade) => isError(grade) || grade?.kind === "book";
 function badge(grade) {
   const node = element("i", "badge " + grade.kind, grade.mark);
   node.ariaLabel = grade.name;
@@ -129,14 +131,20 @@ function store(key, result) {
   cache.set(key, result);
 }
 
+function request(n, options) {
+  const fen = n ? record.moves[n - 1].after : record.start;
+  return { start: record.start, moves: uciMoves(n), options, book: bookLines(book, fen, options.lines) };
+}
+
 function analyze() {
+  if (!book) return;
   const key = keyOf(index);
   const known = cache.get(key);
   focus.stop();
   const over = finished(game);
   if (over) cache.set(key, over);
   else if (!known?.complete)
-    focus.analyze(record.start, uciMoves(index), FOCUS, (result) => {
+    focus.analyze(request(index, FOCUS), (result) => {
       store(key, { ...result, complete: result.done });
       showEngine();
     });
@@ -159,7 +167,7 @@ function reviewNext() {
       continue;
     }
     review.key = key;
-    review.analyze(record.start, uciMoves(n), REVIEW, (result) => {
+    review.analyze(request(n, REVIEW), (result) => {
       if (!result.done) return;
       store(key, result);
       showEngine();
@@ -246,7 +254,7 @@ function showEngine() {
   $("#lines").replaceChildren();
   $("#arrow").replaceChildren();
   $("#depth").textContent = result?.depth
-    ? "깊이 " + result.depth + (focus.busy ? " · 계산 중" : "")
+    ? (result.book ? "오프닝 표" : "깊이 " + result.depth) + (focus.busy ? " · 계산 중" : "")
     : "";
   if (result?.over) $("#lines").append(element("p", "", data.result));
   else if (!main) $("#lines").append(element("p", "", "계산 중…"));
@@ -270,7 +278,7 @@ function showEngine() {
     const plan = findTactics(game.fen(), main.moves, { plies: 5, recapture: last?.captured && last.to })[0];
     if (plan) $("#lines").append(tacticRow(plan, sanLine(main)[plan.ply].san));
   }
-  const theory = [...(lookup(book, game.fen())?.moves || [])].sort((a, b) => b[1] - a[1]).slice(0, 4);
+  const theory = [...(lookup(book, game.fen())?.moves || [])].sort((a, b) => b[1].lines - a[1].lines).slice(0, 4);
   $("#theory").replaceChildren();
   if (theory.length) $("#theory").append(element("small", "", "📖 이론수"));
   for (const [lan] of theory) {
@@ -291,7 +299,7 @@ function showEngine() {
     $("#heading").append(chip);
   }
   $("#board .badge")?.remove();
-  if (isError(grade)) $(`#board [data-square=${move.to}]`).append(badge(grade));
+  if (isMarked(grade)) $(`#board [data-square=${move.to}]`).append(badge(grade));
   const tactics = tacticRows(grade);
   const notes = move ? data.notes.slice(0, tactics.length ? 2 : 3) : ["기물을 누르고 표시된 칸을 누르면 돼요. 화살표가 최선수예요."];
   if (grade?.loss >= 5) {
@@ -323,7 +331,7 @@ function showEngine() {
     const cell = cells[n - 1];
     if (cell) {
       cell.querySelector(".badge")?.remove();
-      if (isError(g)) cell.children[0].after(badge(g));
+      if (isMarked(g)) cell.children[0].after(badge(g));
       cell.lastChild.textContent = shown;
     }
   }
@@ -468,7 +476,7 @@ $("#import").onclick = () => {
   go(record.moves.length);
 };
 go(0);
-import("./openings.json").then((file) => {
-  book = buildBook(file.default);
-  showEngine();
+setTimeout(() => {
+  book = buildBook();
+  go(index);
 });

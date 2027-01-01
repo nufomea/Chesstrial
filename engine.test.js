@@ -1,5 +1,4 @@
 import test from "node:test";
-import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { Chess } from "chess.js";
 import { Position, uci } from "./src/position.js";
@@ -7,7 +6,7 @@ import { evaluate, evaluatePosition } from "./src/evaluate.js";
 import { weights } from "./src/weights.js";
 import { search } from "./src/search.js";
 import { explain, judge } from "./src/explain.js";
-import { buildBook, lookup } from "./src/openings.js";
+import { buildBook, bookLines, lookup } from "./src/openings.js";
 import { findTactics, MEANING } from "./src/tactics.js";
 import { parse, replay } from "./src/record.js";
 
@@ -161,13 +160,34 @@ test("이론수는 이론에 있고 큰 실수가 아닐 때 준다", () => {
   assert.equal(judge("w", "x", lines(50), -20, { book: true }).name, "이론수");
   assert.equal(judge("w", "x", lines(50), -400, { book: true }).name, "큰 실수");
 });
+const book = buildBook();
+const fenOf = (pgn) => replay(parse(pgn), parse(pgn).moves.length).fen();
 test("오프닝 표는 수 순서가 달라도 같은 국면을 찾는다", () => {
-  const book = buildBook(JSON.parse(readFileSync(new URL("./src/openings.json", import.meta.url))));
-  const at = (pgn) => lookup(book, replay(parse(pgn), parse(pgn).moves.length).fen());
+  const at = (pgn) => lookup(book, fenOf(pgn));
   assert.match(at("1. e4 e5 2. Nf3 Nc6 3. Bb5").name, /루이 로페즈/);
   assert.ok(at("1. e4 c5").moves.has("g1f3"));
   assert.equal(at("1. d4 Nf6 2. c4 e6 3. Nc3 Bb4").name, at("1. c4 e6 2. Nc3 Nf6 3. d4 Bb4").name);
   assert.equal(at("1. a4 h5 2. h4 a5 3. Ra3"), undefined);
+});
+test("오프닝 표의 추천은 합법이고 둘 차례인 쪽에 좋은 순서다", () => {
+  for (const pgn of ["1. e4", "1. e4 e5 2. Nf3", "1. d4 Nf6 2. c4", "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3"]) {
+    const fen = fenOf(pgn);
+    const sign = fen.includes(" w ") ? 1 : -1;
+    const lines = bookLines(book, fen, 3);
+    assert.ok(lines.length);
+    for (const line of lines) {
+      assert.ok(sign * (lines[0].cp - line.cp) <= 110);
+      const game = new Chess(fen);
+      for (const move of line.moves) game.move(move);
+    }
+  }
+  assert.ok(!bookLines(book, fenOf("1. e4 e5 2. Nf3"), 3).some((l) => l.moves[0] === "d7d5"));
+  assert.deepEqual(bookLines(book, fenOf("1. a4 h5 2. h4 a5 3. Ra3"), 3), []);
+});
+test("평가를 아는 수는 탐색에서 뺄 수 있다", () => {
+  const { lines } = search(new Position(START), { depth: 3, lines: 2, skip: ["e2e4", "d2d4"] });
+  assert.equal(lines.length, 2);
+  assert.ok(lines.every((l) => !["e2e4", "d2d4"].includes(l.moves[0])));
 });
 test("교환 평가(SEE)", () => {
   const see = (fen, text) => {

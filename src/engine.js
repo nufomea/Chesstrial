@@ -6,7 +6,7 @@ export class Engine {
     this.worker = null;
     this.busy = false;
   }
-  analyze(start, moves, options, onResult) {
+  analyze({ start, moves, options, book }, onResult) {
     this.stop();
     this.worker ??= new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
     this.busy = true;
@@ -14,6 +14,6 @@ export class Engine {
       if (data.done) this.busy = false;
       onResult(data);
     };
-    this.worker.postMessage({ start, moves, options });
+    this.worker.postMessage({ start, moves, options, book });
   }
 }
