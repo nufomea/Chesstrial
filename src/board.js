@@ -150,6 +150,7 @@ export class Board {
     const early = stage || (victim && ALONG.includes(effect)); // 도착하기 전에 연출을 시작한다.
     const driven = victim && effect === "auto"; // 잡힌 기물이 비켜 나가는 동안 잡는 기물이 들어온다.
     if (driven) walk = "auto";
+    else if (from) walk = "none"; // 끌어다 놓은 수에는 이동 효과를 쓰지 않는다.
     const path = walk === "none" ? [this.spot(move.from), this.spot(move.to)] : route(this.spot(move.from), this.spot(move.to));
     let entry,
       arrival = LEAP * SLAM;
@@ -163,7 +164,6 @@ export class Board {
     else if (from && !stage && !driven) {
       // 끌어다 놓은 기물은 이미 그 칸에 있으므로 바로 부딪힌다.
       this.slide(mover.node, move.to, from);
-      if (walk === "rainbow") this.floor.add(footprints(schedule(path, 0, 300), 300));
       arrival = 40;
     } else {
       const time = Math.max(pace[walk](path), driven ? 700 : early && !stage ? GLIDE : 0);
