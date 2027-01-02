@@ -13,32 +13,24 @@ const ERRORS = [
   { name: "부정확한 수", kind: "slip", mark: "?!", chance: 5, cp: 150 },
 ];
 const MATE_CP = 1500; // 메이트는 최소한 이 정도 평가치로 본다.
-const SAFE = 90; // 두고 나서도 승률이 이 이상이면 평가치가 떨어져도 아쉬운 수까지만 준다.
+const SAFE = 90; // 두고 나서도 승률이 이 이상이면 평가치가 떨어져도 부정확한 수까지만 준다.
 
-// 유일수: 이 수는 버틸 만한 국면(HOLD 이상)을 만들고, 차선수는 실수(GAP%p 이상 손해)이며 승세(WINNING)도 아니다.
-const GAP = 10,
-  HOLD = 35,
-  WINNING = 70;
-
-// 탁월수: 실수의 반대로 크게 올렸거나(RISE), 기물을 내주고도 최선에 가깝고(CLOSE%p 이내) 나쁘지 않은(EVEN 이상) 수.
-// 이미 이긴 국면(SAFE)에서는 그 수만 만드는 메이트 희생만 인정한다.
-const RISE = { chance: 10, cp: 300 },
-  CLOSE = 3,
-  EVEN = 45;
-
-// 아쉬운 수: 부정확한 수 가운데, 한눈에는 두기 전보다 좋아 보였고(hope%p) 깊이 읽은 값보다도 이만큼 좋아 보였던 수
-const TEMPT = { chance: 10, cp: 300, hope: 5 };
-// 흥미로운 수: 상대가 최선으로 받으면 동등하거나 조금 나쁘지만(LEVEL), 그 밖의 응수에는 좋아지는(PAYOFF 이상) 수.
-const LEVEL = [40, 55],
-  PAYOFF = 60;
+// 아래 등급은 이기고 있는지와 상관없이 수 자체가 얼마나 좋고 찾기 어려웠는지만 본다.
+// 뚜렷한 차이: 승률이나 평가치 중 하나라도 이만큼 벌어졌을 때.
+// 이미 기운 국면에서는 승률이 거의 움직이지 않고 평가치는 크게 출렁이므로, 평가치 기준은 점수 크기(share)에 맞춰 커진다.
+const CLEAR = { chance: 10, cp: 300, share: 0.4 };
+// 희생이 최선수에 가깝다고 볼 차이. 부정확한 수의 기준과 같다.
+const CLOSE = { chance: 5, cp: 150 };
+// 아쉬운 수가 한눈에 두기 전보다 좋아 보였어야 하는 승률(%p)
+const HOPE = 5;
 
 // 수의 등급을 정한다. lines는 두기 전 국면의 상위 수순, after는 둔 뒤의 점수이며 모두 백 기준이다.
 // book: 이론에 있는 수, forced: 합법수가 하나뿐, exchange: 기물 교환 중의 당연한 포획
 // sacrifice: 기물을 내주는 수인지 알려 주는 함수, settled: 두 점수를 충분히 깊게 읽었는지
-// replies: 둔 뒤 국면의 상위 수순, glance: 둔 뒤 국면을 한눈에 본 수순, obvious: 최선의 응수가 당연한 포획인지 알려 주는 함수
+// found: 한눈에도 이 수가 가장 먼저 보이는지, replies: 둔 뒤 국면의 상위 수순, glance: 둔 뒤 국면을 한눈에 본 수순, obvious: 최선의 응수가 당연한 포획인지 알려 주는 함수
 export function judge(
   color, lan, lines, after,
-  { book, forced, exchange, sacrifice, settled, replies = [], glance, obvious } = {},
+  { book, forced, exchange, sacrifice, settled, found, replies = [], glance, obvious } = {},
 ) {
   if (book) return { name: "이론수", kind: "book", mark: "/" };
   if (forced) return { name: "강제수", kind: "forced", mark: ">" };
@@ -47,32 +39,33 @@ export function judge(
   const [first, second] = lines;
   const fell = chance(first.cp) - chance(after);
   const dropped = cpDrop(first.cp * sign, after * sign);
-  const reached = (limit, from, to) =>
-    chance(from) - chance(to) >= limit.chance || cpDrop(from * sign, to * sign) >= limit.cp;
+  // high가 low보다 뚜렷하게 좋은지
+  const clear = (high, low) => {
+    const size = Math.max(...[high, low].map((cp) => Math.min(MATE_CP, Math.abs(cp))));
+    return chance(high) - chance(low) >= CLEAR.chance ||
+      cpDrop(high * sign, low * sign) >= Math.max(CLEAR.cp, size * CLEAR.share);
+  };
+  const best = first.moves[0] === lan;
   if (settled) {
-    const rose = !exchange && chance(first.cp) < SAFE && chance(after) >= HOLD && reached(RISE, after, first.cp);
-    const mates = (cp) => cp * sign >= 10000;
-    const needed = second ? chance(second.cp) < SAFE || (mates(after) && !mates(second.cp)) : chance(first.cp) < SAFE;
-    const given = needed && fell < CLOSE && chance(after) >= EVEN && sacrifice?.();
+    const rose = !exchange && !found && clear(after, first.cp);
+    // 한눈에 보이는 희생은 차선수보다 뚜렷하게 나을 때만 인정한다. 어차피 메이트당하는 수는 희생이어도 좋은 수가 아니다.
+    const hard = !found || (best && second && clear(first.cp, second.cp));
+    const near = hard && fell < CLOSE.chance && (best || dropped < CLOSE.cp) && after * sign > -10000;
+    const given = near && sacrifice?.();
     if (rose || given) return { name: "탁월수", kind: "brilliant", mark: "!!", why: given ? "sacrifice" : "rise" };
   }
-  const best = first.moves[0] === lan;
-  if (
-    best && second && !exchange && chance(first.cp) - chance(second.cp) >= GAP &&
-    chance(first.cp) >= HOLD && chance(second.cp) < WINNING
-  )
-    return { name: "유일수", kind: "only", mark: "!" };
+  if (best && second && !exchange && clear(first.cp, second.cp)) return { name: "유일수", kind: "only", mark: "!" };
+  // 나도 상대도 찾기 어려운 수여야 한다. 상대가 최선의 응수를 놓치면 두기 전보다 뚜렷하게 좋아진다.
   const [reply, other] = replies;
   if (
-    settled && other && glance && !exchange && fell < GAP && chance(after) >= LEVEL[0] && chance(after) <= LEVEL[1] &&
-    chance(other.cp) >= PAYOFF && chance(other.cp) - chance(after) >= GAP &&
-    glance.moves[0] !== reply.moves[0] && !obvious?.()
+    settled && other && glance && !exchange && !found && fell < CLEAR.chance && dropped < CLEAR.cp &&
+    clear(other.cp, first.cp) && clear(other.cp, after) && glance.moves[0] !== reply.moves[0] && !obvious?.()
   )
     return { name: "흥미로운 수", kind: "interesting", mark: "!?", why: "trap" };
   if (best) return { name: "최선수", kind: "best", mark: "+" };
   for (const { name, kind, mark, chance: limit, cp } of ERRORS) {
     if (fell < limit && !(dropped >= cp && (kind === "slip" || chance(after) < SAFE))) continue;
-    if (kind === "slip" && settled && glance && chance(glance.cp) - chance(first.cp) >= TEMPT.hope && reached(TEMPT, glance.cp, after))
+    if (kind === "slip" && settled && glance && chance(glance.cp) - chance(first.cp) >= HOPE && clear(glance.cp, after))
       return { name: "아쉬운 수", kind: "regret", mark: "−", bad: true, why: "tempting" };
     return { name, kind, mark, bad: true };
   }

@@ -169,6 +169,7 @@ function verdict(node) {
   const lift = (lines) => lines?.map((l) => ({ ...l, cp: level(l.cp) }));
   const known = {
     ...factsOf(node),
+    found: was?.glance?.moves[0] === move.lan,
     replies: lift(now?.lines),
     glance: now?.glance && lift([now.glance])[0],
     obvious: () => obvious(move, after.moves[0]),

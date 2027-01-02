@@ -181,8 +181,8 @@ test("유일수는 강제수와 교환이 아니면서 차선수가 크게 나�
   assert.equal(grade("b", "a", lines(-50, 200), -50), "유일수");
   assert.equal(grade("w", "a", lines(50, 30), 50), "최선수");
   assert.equal(grade("w", "a", lines(50), 50), "최선수");
-  assert.equal(grade("w", "a", lines(600, 300), 600), "최선수");
-  assert.equal(grade("w", "a", lines(-400, -900), -400), "최선수");
+  assert.equal(grade("w", "a", lines(600, 500), 600), "최선수");
+  assert.equal(grade("w", "a", lines(-400, -450), -400), "최선수");
   assert.equal(grade("w", "a", lines(50, -200), 50, { exchange: true }), "최선수");
   assert.equal(grade("w", "a", lines(50, -200), 50, { forced: true }), "강제수");
 });
@@ -375,14 +375,15 @@ test("크게 올린 수와 희생이면서 좋은 수는 탁월수다", () => {
   assert.equal(grade("b", "x", lines(0), -200, on), "탁월수");
   assert.equal(grade("w", "x", lines(0), 200), "좋은 수");
   assert.equal(grade("w", "x", lines(0), 200, { ...on, exchange: true }), "좋은 수");
-  assert.equal(grade("w", "x", lines(1000), 1500, on), "좋은 수");
-  assert.equal(grade("w", "x", lines(-900), -500, on), "좋은 수");
+  assert.equal(grade("w", "x", lines(0), 200, { ...on, found: true }), "좋은 수");
+  assert.equal(grade("w", "x", lines(1000), 1200, on), "좋은 수");
+  assert.equal(grade("w", "x", lines(-900), -800, on), "좋은 수");
   assert.equal(grade("w", "a", lines(100, 50), 100, gift), "탁월수");
   assert.equal(grade("w", "a", lines(100, 50), 100, on), "최선수");
   assert.equal(grade("w", "x", lines(100), -50, gift), "실수");
-  assert.equal(grade("w", "a", lines(-300, -400), -300, gift), "최선수");
-  assert.equal(grade("w", "a", lines(1500, 1400), 1500, gift), "최선수");
-  assert.equal(grade("w", "a", lines(10000, 1400), 10000, gift), "탁월수");
+  assert.equal(grade("w", "a", lines(-300, -400), -300, gift), "탁월수");
+  assert.equal(grade("w", "a", lines(1500, 1400), 1500, { ...gift, found: true }), "최선수");
+  assert.equal(grade("w", "a", lines(10000, 800), 10000, { ...gift, found: true }), "탁월수");
   assert.equal(grade("w", "x", lines(0), 300, { ...gift, book: true }), "이론수");
 });
 
@@ -411,7 +412,7 @@ test("상대가 찾기 어려운 응수 하나로만 버티는 수는 흥미로�
   assert.equal(grade("w", "x", lines(30), 0, { ...trap(0, 200), obvious: () => true }), "좋은 수");
   assert.equal(grade("w", "x", lines(30), 0, trap(0, 40)), "좋은 수");
   assert.equal(grade("w", "x", lines(30), -90, trap(-90, 200)), "실수");
-  assert.equal(grade("w", "x", lines(230), 200, trap(200, 500)), "좋은 수");
+  assert.equal(grade("w", "x", lines(30), 0, { ...trap(0, 200), found: true }), "좋은 수");
 });
 test("한눈에 보는 탐색은 국면과 이후 탐색을 바꾸지 않는다", () => {
   const pos = new Position(FENS[1]);
@@ -419,4 +420,32 @@ test("한눈에 보는 탐색은 국면과 이후 탐색을 바꾸지 않는다"
   const line = glance(pos);
   assert.equal([pos.h1, pos.h2, ...pos.board].join(), before);
   assert.ok(pos.legal().some((m) => uci(m) === line.moves[0]));
+});
+
+test("이기고 있든 지고 있든 뛰어난 수를 같은 기준으로 가린다", () => {
+  const on = { settled: true, sacrifice: () => false };
+  const gift = { settled: true, sacrifice: () => true };
+  const trap = (best, next) => ({
+    settled: true, replies: [{ cp: best, moves: ["a"] }, { cp: next, moves: ["b"] }], glance: { cp: 0, moves: ["b"] },
+  });
+  for (const side of [1, -1]) {
+    for (const color of ["w", "b"]) {
+      // 백이면 그대로, 흑이면 뒤집어 둔 쪽 기준으로 본다.
+      const s = color === "w" ? 1 : -1;
+      const mine = (...cps) => lines(...cps.map((v) => v * s));
+      const base = 900 * side;
+      assert.equal(grade(color, "x", mine(base), (base + 600) * s, on), "탁월수");
+      assert.equal(grade(color, "x", mine(base), (base + 200) * s, on), "좋은 수");
+      assert.equal(grade(color, "a", mine(base, base - 100), base * s, gift), "탁월수");
+      assert.equal(grade(color, "a", mine(base, base - 600), base * s), "유일수");
+      assert.equal(grade(color, "a", mine(base, base - 200), base * s), "최선수");
+      assert.equal(grade(color, "x", mine(base), (base - 100) * s, trap((base - 100) * s, (base + 600) * s)), "흥미로운 수");
+    }
+  }
+  assert.equal(grade("w", "a", lines(-10000, -10000), -10000, gift), "최선수");
+});
+test("교환으로 되찾는 기물은 희생이 아니다", () => {
+  // 나이트끼리 맞바꾸고 남은 기물도 서로 잡는 국면
+  assert.ok(!isSacrifice(fenOf("1. e4 e5 2. Nf3 Nc6 3. d4 exd4"), "f3d4"));
+  assert.ok(!isSacrifice(fenOf("1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7"), "g5f6"));
 });
