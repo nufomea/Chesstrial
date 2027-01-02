@@ -58,11 +58,35 @@ const SOUNDS = {
   burn: () => (hiss("lowpass", 900, 250, 0.8, 0.7), hiss("highpass", 3500, 2500, 0.5, 0.08)),
   sand: () => (hiss("bandpass", 2600, 5200, 1.1, 0.28), hiss("highpass", 5200, 3600, 0.8, 0.1, 0.15)),
   stomp: () => (tone(140, 34, 0.32, 0.9), hiss("lowpass", 900, 120, 0.22, 0.8)),
-  // 모터 소리. 움직이는 동안(초) 이어진다.
-  auto: (length = 0.8, delay = 0) => {
-    tone(88, 128, length, 0.11, delay, "sawtooth");
-    tone(176, 250, length, 0.035, delay, "square");
-    hiss("bandpass", 900, 1400, length, 0.1, delay);
+  // 모터 소리. 움직이는 동안(초) 음이 올라갔다가 유지되고, 멈추면서 내려간 뒤 딸깍 멈춘다.
+  auto: (length = 0.7, delay = 0) => {
+    const at = audio.currentTime + delay,
+      up = at + length * 0.32,
+      down = at + length * 0.68,
+      end = at + length;
+    const filter = audio.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 1500;
+    const gain = audio.createGain();
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(0.13, at + 0.04);
+    gain.gain.setValueAtTime(0.13, down);
+    gain.gain.exponentialRampToValueAtTime(0.0001, end);
+    filter.connect(gain).connect(audio.destination);
+    for (const [type, low, high] of [["sawtooth", 55, 165], ["square", 111, 334], ["triangle", 440, 1320]]) {
+      const source = audio.createOscillator();
+      source.type = type;
+      source.frequency.setValueAtTime(low, at);
+      source.frequency.exponentialRampToValueAtTime(high, up);
+      source.frequency.setValueAtTime(high, down);
+      source.frequency.exponentialRampToValueAtTime(low, end);
+      source.connect(filter);
+      source.start(at);
+      source.stop(end);
+    }
+    hiss("bandpass", 1700, 900, length * 0.9, 0.05, delay);
+    hiss("highpass", 2600, 1800, 0.03, 0.22, delay);
+    hiss("highpass", 2200, 1400, 0.04, 0.3, delay + length);
   },
   rainbow: (length = 0.4, delay = 0) => [784, 988, 1175, 1568].forEach((f, i) => tone(f, f, 0.18, 0.05, delay + (i * length) / 4)),
   ufo: () => {

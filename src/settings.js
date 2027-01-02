@@ -7,6 +7,10 @@ export const boardNames = {
   neon: "네온",
   emerald: "에메랄드",
   frost: "프로스트",
+  snow: "눈",
+  ice: "얼음",
+  sea: "바다",
+  glass: "유리",
 };
 // 잡을 때와 체크메이트에 이름이 같은 짝이 있는 효과
 const pairs = {
@@ -40,6 +44,10 @@ export const presets = {
   neon: { name: "네온", board: "neon", shape: "classic", material: "neon" },
   crystal: { name: "크리스털", board: "midnight", shape: "classic", material: "crystal" },
   minimal: { name: "미니멀", board: "emerald", shape: "modern", material: "flat" },
+  snow: { name: "눈", board: "snow", shape: "classic", material: "snow" },
+  ice: { name: "얼음", board: "ice", shape: "classic", material: "ice" },
+  sea: { name: "바다", board: "sea", shape: "classic", material: "sea" },
+  glass: { name: "유리", board: "glass", shape: "classic", material: "glass" },
 };
 const choices = {
   board: boardNames,

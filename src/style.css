@@ -521,6 +521,7 @@ textarea {
   background: #3b2f14;
 }
 .sample {
+  background: var(--rim);
   display: flex;
   margin-bottom: 6px;
   border-radius: 7px;

@@ -82,10 +82,37 @@ const MATERIALS = {
     w: { fill: ["#ffffff", "#ffffff", "#ffffff"], stroke: "#20242e", line: "#20242e", width: 3.6 },
     b: { fill: ["#2d3340", "#2d3340", "#2d3340"], stroke: "#0f1218", line: "#e9ecf3", width: 3.6 },
   },
+  snow: {
+    name: "눈",
+    w: { fill: ["#cfdded", "#ffffff", "#b9cce0"], stroke: "#5f7a99", line: "#8ba6c4", width: 2, texture: "snow" },
+    b: { fill: ["#1e3350", "#587699", "#14253d"], stroke: "#0a1526", line: "#e6f1ff", width: 2, texture: "snow" },
+  },
+  ice: {
+    name: "얼음",
+    w: { fill: ["#8edcf5", "#f2fdff", "#63bfe3"], stroke: "#1f6d94", line: "#ffffff", width: 1.8, opacity: 0.9, texture: "ice" },
+    b: { fill: ["#0d4674", "#3c9fd0", "#07294a"], stroke: "#031726", line: "#c9f2ff", width: 1.8, opacity: 0.94, texture: "ice" },
+  },
+  sea: {
+    name: "바다",
+    w: { fill: ["#9fe6dc", "#f6fffb", "#67cdc6"], stroke: "#0e6570", line: "#2aa7ad", width: 2, texture: "sea" },
+    b: { fill: ["#05304d", "#17789b", "#031a2e"], stroke: "#010d18", line: "#7df3e2", width: 2, texture: "sea" },
+  },
+  glass: {
+    name: "유리",
+    w: { fill: ["#dbe9f5", "#ffffff", "#c4d8e8"], stroke: "#3b5268", line: "#ffffff", width: 2, opacity: 0.62, texture: "glass" },
+    b: { fill: ["#0a0f18", "#46546a", "#05080d"], stroke: "#020306", line: "#dce8f5", width: 2, opacity: 0.74, texture: "glass" },
+  },
 };
 export const shapeNames = { ...Object.fromEntries(Object.entries(SHAPES).map(([k, v]) => [k, v.name])), chibi: "캐릭터" };
 export const materialNames = Object.fromEntries(Object.entries(MATERIALS).map(([k, v]) => [k, v.name]));
 
+// 재질의 무늬. 기물 모양 안에만 겹쳐 그린다.
+const TEXTURES = {
+  snow: '<pattern id="t" width="17" height="15" patternUnits="userSpaceOnUse"><g fill="#fff"><circle cx="3" cy="4" r="1.7" opacity=".9"/><circle cx="11" cy="2" r="1" opacity=".7"/><circle cx="8" cy="10" r="1.3" opacity=".85"/><circle cx="15" cy="12" r="1.8" opacity=".75"/></g></pattern>',
+  ice: '<pattern id="t" width="34" height="30" patternUnits="userSpaceOnUse"><path d="M0 9L10 15L8 30M10 15L24 6L34 12M24 6L20 0M8 30L22 21L34 27M22 21L24 6" fill="none" stroke="#fff" stroke-width="1" opacity=".75"/></pattern>',
+  sea: '<pattern id="t" width="22" height="11" patternUnits="userSpaceOnUse"><path d="M0 6Q5.5 0 11 6T22 6" fill="none" stroke="#eafffb" stroke-width="1.5" opacity=".6"/></pattern>',
+  glass: '<pattern id="t" width="46" height="46" patternUnits="userSpaceOnUse" patternTransform="rotate(28)"><path d="M8 0H17V46H8ZM22 0H25V46H22Z" fill="#fff" opacity=".42"/></pattern>',
+};
 const cache = new Map();
 // 기물 하나의 SVG 데이터 주소
 export function pieceSrc(shape, material, color, type) {
@@ -103,10 +130,11 @@ function plainSvg({ body, line, dot = [] }, material, m) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="200" height="200">
 <defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="22" x2="78" y1="0" y2="0"><stop stop-color="${m.fill[0]}"/><stop offset=".36" stop-color="${m.fill[1]}"/><stop offset="1" stop-color="${m.fill[2]}"/></linearGradient>
 <linearGradient id="s" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#fff" stop-opacity=".28"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".25"/></linearGradient>
-<filter id="b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter></defs>
+<filter id="b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter>${TEXTURES[m.texture] || ""}</defs>
 <ellipse cx="53" cy="90" rx="33" ry="6" fill="#000" opacity=".3" filter="url(#b)"/>
 ${m.glow ? `<g fill="none" stroke="${m.glow}" stroke-width="6" opacity=".75" filter="url(#b)">${paths}</g>` : ""}
 <g fill="url(#g)" stroke="${m.stroke}" stroke-width="${m.width}" stroke-linejoin="round" fill-opacity="${m.opacity || 1}">${paths}</g>
+${m.texture ? `<g fill="url(#t)">${paths}</g>` : ""}
 ${material === "flat" || m.glow ? "" : `<g fill="url(#s)">${paths}</g>`}
 <g fill="none" stroke="${m.line}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${line.map((d) => `<path d="${d}"/>`).join("")}</g>
 ${dot.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${m.line}"/>`).join("")}

@@ -38,10 +38,12 @@ export class Board {
     Object.assign(this, { root, movesFrom, onMove, mute });
     root.classList.add("board");
     root.innerHTML =
-      '<div class="squares"></div><canvas class="effects floor" aria-hidden="true"></canvas><div class="pieces"></div><canvas class="effects" aria-hidden="true"></canvas>';
-    this.floor = new Effects(root.children[1]); // 기물 아래 바닥에 남는 자국
-    this.layer = root.children[2];
-    this.effects = new Effects(root.children[3]);
+      '<div class="squares"></div><div class="ground"></div><canvas class="effects floor" aria-hidden="true"></canvas><div class="pieces"></div><canvas class="effects" aria-hidden="true"></canvas>';
+    const [, ground, floor, layer, effects] = root.children;
+    this.ground = ground; // 떠난 자리의 파인 자국. 눈 보드에서만 보인다.
+    this.floor = new Effects(floor); // 기물 아래 바닥에 남는 자국
+    this.layer = layer;
+    this.effects = new Effects(effects);
     this.men = new Map(); // 칸 → { node, color, type }
     this.pending = []; // 아직 실행하지 않은 충돌 순간
     this.round = 0; // 새로 그릴 때마다 늘어나 지난 연출을 무효로 만든다.
@@ -72,7 +74,7 @@ export class Board {
     });
     this.root.children[0].replaceChildren(...order);
     for (const [square, man] of this.men) this.put(man.node, square);
-    if (this.note) this.put(this.note, this.note.dataset.at);
+    for (const node of [this.note, ...this.ground.children]) if (node) this.put(node, node.dataset.at);
     this.select(null);
   }
   // 화면에서의 [열, 행]
@@ -89,6 +91,7 @@ export class Board {
   set(chess, last) {
     this.round++;
     this.pending = [];
+    this.driving = null;
     this.effects.clear();
     this.floor.clear();
     this.layer.replaceChildren();
@@ -110,12 +113,32 @@ export class Board {
     this.layer.append(man.node);
   }
   highlight(chess, last) {
+    this.press(last);
     const king = chess.isCheck() && [...this.men].find(([, m]) => m.type === "k" && m.color === chess.turn())?.[0];
     for (const [name, node] of this.squares) {
       const man = this.men.get(name);
       node.classList.toggle("recent", !!last && (name === last.from || name === last.to));
       node.classList.toggle("check", name === king);
       node.ariaLabel = name + (man ? ` ${man.color === "w" ? "백" : "흑"} ${PIECE[man.type]}` : "");
+    }
+  }
+  // 기물이 떠난 자리를 파고, 앞선 수의 자국은 메운다.
+  press(last) {
+    for (const old of this.ground.children) {
+      if (old.classList.contains("filling")) continue;
+      old.classList.add("filling");
+      old.animate([{ opacity: 1, transform: old.style.transform }, { opacity: 0, transform: old.style.transform + " scale(.55)" }], 700)
+        .finished.then(() => old.remove(), () => {});
+    }
+    if (!last) return;
+    const left = [last.from];
+    if (last.isKingsideCastle()) left.push("h" + last.from[1]);
+    if (last.isQueensideCastle()) left.push("a" + last.from[1]);
+    for (const square of left) {
+      const node = document.createElement("i");
+      node.dataset.at = square;
+      this.put(node, square);
+      this.ground.append(node);
     }
   }
   // 칸의 오른쪽 위에 표시를 붙인다.
@@ -143,6 +166,15 @@ export class Board {
     men.delete(move.from);
     if (victim) men.delete(victimAt);
     men.set(move.to, mover);
+    let rook, end;
+    if (move.isKingsideCastle() || move.isQueensideCastle()) {
+      const [a, b] = move.isKingsideCastle() ? "hf" : "ad";
+      const start = a + move.from[1];
+      end = b + move.from[1];
+      rook = { ...men.get(start), start };
+      men.set(end, men.get(start));
+      men.delete(start);
+    }
     if (move.promotion) mover.type = move.promotion; // 그림은 도착할 때 바꾼다.
     const stomp = victim && effect === "stomp";
     // 연출이 먼저 나오고 잡는 기물은 그 뒤에 들어가는 효과
@@ -151,6 +183,11 @@ export class Board {
     const driven = victim && effect === "auto"; // 잡힌 기물이 비켜 나가는 동안 잡는 기물이 들어온다.
     if (driven) walk = "auto";
     else if (from) walk = "none"; // 끌어다 놓은 수에는 이동 효과를 쓰지 않는다.
+    // 바퀴로 가는 기물이 있으면 도착할 때까지 기다린다.
+    const round = this.round;
+    if (this.driving && from) mover.node.style.transform = from;
+    while (this.driving) await this.driving;
+    if (this.round !== round) return false;
     const path = walk === "none" ? [this.spot(move.from), this.spot(move.to)] : route(this.spot(move.from), this.spot(move.to));
     let entry,
       arrival = LEAP * SLAM;
@@ -166,24 +203,19 @@ export class Board {
       this.slide(mover.node, move.to, from);
       arrival = 40;
     } else {
-      const time = Math.max(pace[walk](path), driven ? 700 : early && !stage ? GLIDE : 0);
+      const time = Math.max(pace[walk](path), early && !stage ? GLIDE : 0);
       const wait = stage || (from ? 170 : 0);
       entry = this.travel(mover.node, move.to, path, { walk, wait, time, from });
       arrival = wait + time - 30;
       if (!this.mute && walk !== "none") sound(walk, time / 1000, wait / 1000);
     }
-    if (move.isKingsideCastle() || move.isQueensideCastle()) {
-      const [a, b] = move.isKingsideCastle() ? "hf" : "ad";
-      const rook = men.get(a + move.from[1]);
-      men.delete(a + move.from[1]);
-      men.set(b + move.from[1], rook);
-      const [start, end] = [this.spot(a + move.from[1]), this.spot(b + move.from[1])];
-      const way = walk === "none" ? [start, end] : around(start, end);
-      this.travel(rook.node, b + move.from[1], way, { walk, time: pace[walk](way) });
+    if (rook) {
+      const ends = [this.spot(rook.start), this.spot(end)];
+      const way = walk === "none" ? ends : around(...ends);
+      this.travel(rook.node, end, way, { walk, time: pace[walk](way) });
     }
     this.highlight(chess, move);
-    const round = this.round;
-    await new Promise((resolve) => {
+    const arrived = new Promise((resolve) => {
       const hit = () => {
         if (this.round !== round) return resolve();
         if (move.promotion) mover.node.src = this.source(mover);
@@ -198,12 +230,18 @@ export class Board {
         if (!this.mute) sound(victim && !early && !driven ? effect : "move");
         resolve();
       };
+      if (entry && walk === "auto") return setTimeout(hit, arrival);
       this.pending.push(hit);
       setTimeout(() => {
         const i = this.pending.indexOf(hit);
         if (i >= 0) this.pending.splice(i, 1)[0]();
       }, arrival);
     });
+    if (entry && walk === "auto") {
+      this.driving = arrived;
+      arrived.then(() => this.driving === arrived && (this.driving = null));
+    }
+    await arrived;
     return this.round === round;
   }
   // from은 끌어다 놓은 자리의 변환값이다.
@@ -219,11 +257,11 @@ export class Board {
   travel(node, square, path, { walk, wait = 0, time, from }) {
     this.put(node, square);
     this.layer.append(node);
-    return this.follow(node, schedule(path, wait, time), wait + time, walk, from);
+    return this.follow(node, schedule(path, wait, time, walk === "auto"), wait + time, walk, from);
   }
   follow(node, frames, duration, walk, from, fading = false) {
-    const keys = frames.map(({ x, y, offset }) => ({
-      transform: `translate(${x * 100}%, ${y * 100}%)`, offset, opacity: fading ? Math.min(1, (1 - offset) * 6) : 1,
+    const keys = frames.map(({ x, y, offset, lean = 0, shake = 0 }) => ({
+      transform: `translate(${x * 100 + shake}%, ${y * 100}%) rotate(${lean}deg)`, offset, opacity: fading ? Math.min(1, (1 - offset) * 6) : 1,
     }));
     if (from) keys.splice(0, 1, { transform: from, offset: 0 }, { ...keys[0], offset: 150 / duration });
     const animation = node.animate(keys, { duration });
@@ -234,8 +272,8 @@ export class Board {
   // 바퀴로 굴러 보드를 떠난다.
   depart(node, spot, toward) {
     const path = leave(spot, toward);
-    const time = pace.auto(path);
-    return this.follow(node, schedule(path, 0, time), time, "auto", undefined, true).finished.then(() => node.remove(), () => {});
+    const time = pace.auto();
+    return this.follow(node, schedule(path, 0, time, true), time, "auto", undefined, true).finished.then(() => node.remove(), () => {});
   }
   // 수가 움직이는 방향의 단위 벡터
   toward(move) {
@@ -454,9 +492,10 @@ export class Board {
     let held = null;
     const drop = () => {
       if (!held) return;
-      const { node, square } = held;
+      const { node, square, moved } = held;
       node.classList.remove("held");
-      if (this.men.get(square)?.node === node) this.put(node, square);
+      // 누르기만 했으면 그대로 둔다. 움직일 차례를 기다리는 기물일 수 있다.
+      if (moved && this.men.get(square)?.node === node) this.put(node, square);
       held = null;
     };
     this.root.addEventListener("pointerdown", (e) => {

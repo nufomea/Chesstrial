@@ -40,31 +40,53 @@ export function leave([x, y], [dx, dy] = [0, 0]) {
 export const pace = {
   none: () => 190,
   rainbow: (points) => Math.min(520, 240 + 45 * length(points)),
-  auto: (points) => Math.min(1200, 300 + 130 * length(points)),
+auto: () => 700, // 멀수록 빨리 달려 같은 시간에 도착한다.
 };
 
+// 0~1의 시간에 대한 [간 거리, 가속(+1)·감속(-1)의 세기]. 모터처럼 일정하게 가속해 달리다가 일정하게 멈춘다.
+const RAMP = 0.32;
+function motor(t) {
+  const top = 1 / (1 - RAMP);
+  if (t < RAMP) return [(top * t * t) / (2 * RAMP), Math.sin((t / RAMP) * Math.PI)];
+  if (t > 1 - RAMP) return [1 - (top * (1 - t) ** 2) / (2 * RAMP), -Math.sin(((1 - t) / RAMP) * Math.PI)];
+  return [top * (t - RAMP / 2), 0];
+}
+const glide = (t) => [t * t * (3 - 2 * t), 0];
+
 // 길을 따라가는 시간표. wait(ms) 동안 처음 자리에 있다가 time(ms) 동안 움직인다.
-export function schedule(points, wait, time) {
-  const total = wait + time,
-    whole = length(points);
-  const frames = [{ offset: 0, x: points[0][0], y: points[0][1], gone: 0, angle: 0 }];
+// driven이면 꺾이는 곳마다 멈췄다가 다시 달리고, 가속할 때 뒤로, 멈출 때 앞으로 기운다.
+export function schedule(points, wait, time, driven = false) {
+  const total = wait + time;
+  const legs = driven ? points.slice(1).map((p, i) => [points[i], p]) : [points];
+  const share = legs.map((leg) => Math.sqrt(length(leg)));
+  const whole = share.reduce((a, b) => a + b);
+  const frames = [{ offset: 0, x: points[0][0], y: points[0][1], gone: 0, angle: 0, force: 0 }];
   if (wait) frames.push({ ...frames[0], offset: wait / total });
-  const STEPS = 28;
-  for (let i = 1; i <= STEPS; i++) {
-    const t = i / STEPS;
-    const gone = whole * (t * t * (3 - 2 * t));
-    let rest = gone,
-      k = 0,
-      size;
-    while (rest > (size = Math.hypot(points[k + 1][0] - points[k][0], points[k + 1][1] - points[k][1])) && k < points.length - 2) rest -= size, k++;
-    const [a, b] = [points[k], points[k + 1]];
-    const u = size ? Math.min(1, rest / size) : 1;
-    frames.push({
-      offset: (wait + t * time) / total,
-      x: mix(a[0], b[0], u), y: mix(a[1], b[1], u), gone,
-      angle: Math.atan2(b[1] - a[1], b[0] - a[0]),
-    });
-  }
+  let begun = 0,
+    before = 0;
+  legs.forEach((leg, n) => {
+    const size = length(leg);
+    const steps = Math.max(10, Math.round((40 * share[n]) / whole));
+    for (let i = 1; i <= steps; i++) {
+      const [done, force] = (driven ? motor : glide)(i / steps);
+      let rest = size * done,
+        k = 0,
+        part;
+      while (rest > (part = length(leg.slice(k, k + 2))) && k < leg.length - 2) rest -= part, k++;
+      const [a, b] = [leg[k], leg[k + 1]];
+      const u = part ? Math.min(1, rest / part) : 1;
+      const side = Math.sign(Math.round((b[0] - a[0]) * 10));
+      frames.push({
+        offset: Math.min(1, (wait + ((begun + (share[n] * i) / steps) / whole) * time) / total),
+        x: mix(a[0], b[0], u), y: mix(a[1], b[1], u), gone: before + size * done,
+        angle: Math.atan2(b[1] - a[1], b[0] - a[0]), force,
+        lean: -side * force * Math.min(9, 3 + size * 1.5),
+        shake: driven && i < steps ? (i % 2 ? 0.9 : -0.9) : 0,
+      });
+    }
+    begun += share[n];
+    before += size;
+  });
   return frames;
 }
 function between(frames, key, value) {
@@ -72,7 +94,7 @@ function between(frames, key, value) {
   const a = frames[i - 1],
     b = frames[i];
   const t = clamp((value - a[key]) / (b[key] - a[key] || 1));
-  return { offset: mix(a.offset, b.offset, t), x: mix(a.x, b.x, t), y: mix(a.y, b.y, t), gone: mix(a.gone, b.gone, t), angle: b.angle };
+  return { offset: mix(a.offset, b.offset, t), x: mix(a.x, b.x, t), y: mix(a.y, b.y, t), gone: mix(a.gone, b.gone, t), angle: b.angle, force: b.force };
 }
 
 // 기물 밑의 바퀴. 화면의 움직임과 어긋나지 않도록 animation의 진행을 그대로 따른다.
@@ -88,6 +110,7 @@ export function wheels(animation, frames) {
       p.y = now.y + 0.5;
       p.roll = (now.gone / R) * (Math.cos(now.angle) < -0.1 ? -1 : 1);
       p.moving = now.gone > 0;
+      p.force = now.force;
       // 보드를 벗어나는 기물과 함께 옅어진다.
       p.alpha = clamp(Math.min(p.x + 1, 9 - p.x, p.y + 1, 9 - p.y) / 0.4);
     },
@@ -95,8 +118,9 @@ export function wheels(animation, frames) {
       if (!this.moving || !this.life) return;
       c.fillStyle = "#232a36";
       c.fillRect(-0.3, 0.345, 0.6, 0.075);
-      c.fillStyle = "#5df2a0";
-      c.fillRect(-0.035, 0.365, 0.07, 0.03);
+      // 달릴 때는 초록, 멈출 때는 빨간 등
+      c.fillStyle = this.force < 0 ? "#ff4d4d" : "#5df2a0";
+      c.fillRect(-0.05, 0.362, 0.1, 0.036);
       for (const x of [-0.22, 0.22]) {
         c.fillStyle = "#11151c";
         c.beginPath();
