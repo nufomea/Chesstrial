@@ -262,15 +262,17 @@ function lifted(image, x, y, to, delay, time) {
   };
 }
 
-// 여러 기물을 한꺼번에 다루는 체크메이트 효과. men은 { image, x, y, distance }이며 킹이 맨 앞이다.
+// 여러 기물을 한꺼번에 다루는 체크메이트 효과. men은 { image, x, y, distance, at }이고 킹이 맨 앞이다. at은 제 차례(초)다.
 // time초 뒤에는 결과를 보여 줘도 된다.
 export const MASS = {
   ufo(men) {
     const ship = { x: 4, y: -0.3 };
-    const delay = ({ distance }) => 0.65 + distance * 0.1;
+    const delay = ({ at }) => 0.65 + at;
     const leave = Math.max(...men.map(delay)) + 1;
     const [beam, body] = ufo({ ...ship, size: 5, ground: 7.9, reach: 4.6, arrive: 0.55, leave });
-    return { time: leave + 0.4, list: [beam, ...men.map((m) => lifted(m.image, m.x, m.y, ship, delay(m), 0.95)), body] };
+    // 머무는 동안 소리를 이어 간다.
+    const cues = Array.from({ length: Math.floor(leave / 1.2) }, (_, i) => [(i + 1) * 1.2, "ufo"]);
+    return { time: leave + 0.4, cues, list: [beam, ...men.map((m) => lifted(m.image, m.x, m.y, ship, delay(m), 0.95)), body] };
   },
 
   tornado(men) {

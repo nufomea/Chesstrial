@@ -10,7 +10,9 @@ const SLIDE = 190; // 기물이 미끄러지는 시간(ms)
 const LEAP = 1000; // 뛰어올라 찍어 누르고 내려설 때까지의 시간(ms)
 const SLAM = 0.34; // 그 가운데 부딪히는 순간
 // 체크메이트에서 기물 하나의 연출이 끝나기를 기다리는 시간(ms)
-const LASTING = { sand: 1500, ice: 1650, cape: 2000, kraken: 1700, stomp: 1000 };
+const LASTING = { sand: 1500, ice: 1650, cards: 1600, kraken: 1700, stomp: 1000 };
+// 잡을 때와 짝이 같은 체크메이트 효과는 킹부터 하나씩 사라진다. i번째 기물의 차례(ms)
+const turn = (i) => (i ? 300 + i * 240 : 0);
 const WORTH = { p: 0.5, n: 0.8, b: 0.8, r: 1, q: 1.3 }; // 잡은 기물에 따른 보드 흔들림
 const PIECE = { p: "폰", n: "나이트", b: "비숍", r: "룩", q: "퀸", k: "킹" };
 const at = (square) => [square.charCodeAt(0) - 97, 8 - square[1]];
@@ -287,7 +289,7 @@ export class Board {
     if (mate) this.root.classList.add("over"), this.shake(1.6);
     if (ENDINGS[effect]) {
       const { list, time, alone, cues = [] } = ENDINGS[effect](
-        order.map(({ man, x, y, distance }) => ({ image: man.node, x: x + 0.5, y: y + 0.5, distance })),
+        order.map(({ man, x, y, distance }, i) => ({ image: man.node, x: x + 0.5, y: y + 0.5, distance, at: turn(i) / 1000 })),
       );
       for (const { man, square } of alone ? order.slice(0, 1) : order) man.node.remove(), this.men.delete(square);
       this.effects.add(list);
@@ -309,8 +311,8 @@ export class Board {
       sound(name);
     };
     const stamp = last && this.men.get(last.to)?.node;
-    const run = order.map(async ({ square, man, x, y, distance }) => {
-      await wait(distance ? 260 + distance * 130 : 0);
+    const run = order.map(async ({ square, man, x, y, distance }, i) => {
+      await wait(effect !== "topple" ? turn(i) : distance ? 260 + distance * 130 : 0);
       if (this.round !== round) return;
       // 메이트한 기물에서 멀어지는 방향으로 무너진다.
       let dx = x - source[0],

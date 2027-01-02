@@ -2,7 +2,7 @@
 import { clamp, smooth, mix, random, ring, pieceShards, sprite } from "./effects.js";
 
 // 잡는 기물이 이만큼(초) 기다렸다가 들어간다.
-export const STAGE = { ice: 1.3, cape: 1, kraken: 1.45 };
+export const STAGE = { ice: 1.3, cards: 0.45, kraken: 1.45 };
 
 const BASE = 0.36; // 기물 밑동의 높이. 물과 마법진은 여기에 눕는다.
 const span = (age, from, to) => smooth((age - from) / (to - from));
@@ -97,90 +97,70 @@ function ice(image, x, y) {
 }
 
 const SUITS = ["♠", "♥", "♣", "♦"];
-function cape(image, x, y) {
+// 기물이 조각마다 카드로 뒤집히고, 뒤집힌 카드부터 흩날린다.
+const COLS = 5,
+  ROWS = 4;
+function cards(image, x, y) {
   const body = sprite(image);
-  const cards = Array.from({ length: 22 }, (_, i) => {
-    const from = { x: x + random(-0.25, 0.25), y: y + random(-0.4, 0.35) };
-    const vx = random(-2.2, 3.2),
-      vy = random(-4, -0.6),
-      flip = random(5, 11),
-      phase = random(0, 7);
-    return {
-      ...from, size: random(0.3, 0.38), life: random(1.6, 2.4), fade: 0.25,
-      path(p, age) {
-        const t = Math.max(0, age - 0.78);
-        p.x = from.x + vx * t + Math.sin(t * 5 + phase) * 0.15 * t;
-        p.y = from.y + vy * t + 1.9 * t * t;
-        p.angle = phase + t * (vx < 0 ? -3 : 3);
-      },
-      draw(c, age) {
-        if (age < 0.55) return;
-        const turn = Math.cos(Math.max(0, age - 0.78) * flip);
-        c.scale(Math.max(0.08, Math.abs(turn)), 1);
-        c.fillStyle = turn > 0 ? "#fffdf6" : "#b3202c";
-        c.strokeStyle = "#2b1a1a";
-        c.lineWidth = 0.05;
-        c.beginPath();
-        c.rect(-0.36, -0.5, 0.72, 1);
-        c.fill();
-        c.stroke();
-        if (turn > 0) {
-          c.fillStyle = i % 2 ? "#d0202e" : "#1b1b22";
-          // 글꼴 크기가 1보다 작으면 그려지지 않는 브라우저가 있어 크게 쓰고 줄인다.
-          c.scale(0.01, 0.01);
-          c.font = "64px serif";
-          c.textAlign = "center";
-          c.textBaseline = "middle";
-          c.fillText(SUITS[i % 4], 0, 4);
-        } else {
-          c.strokeStyle = "#ffd98a";
-          c.strokeRect(-0.24, -0.38, 0.48, 0.76);
-        }
-      },
-    };
-  });
-  const cloth = scene(x, y, 1.15, (c, age) => {
-    const come = span(age, 0, 0.3),
-      go = clamp((age - 0.72) / 0.4) ** 1.5;
-    c.globalAlpha = 1 - go;
-    c.translate(-2.2 * (1 - come) + 2.6 * go, -0.7 * (1 - come) - 1.1 * go);
-    c.rotate(-0.5 * (1 - come) + 0.7 * go);
-    const top = -0.68,
-      wide = 0.68 * (1 - 0.35 * go),
-      long = mix(0.55, 1.28, come);
-    const hem = (u) => top + long + Math.sin(u * 14 + age * 16) * 0.05 + 0.05 * Math.cos(u * 3);
-    const side = (u) => u * 1.14 + Math.sin(age * 14) * 0.04;
-    const shape = () => {
-      c.beginPath();
-      c.moveTo(-wide, top);
-      c.quadraticCurveTo(0, top + 0.12, wide, top);
-      for (let i = 20; i >= 0; i--) c.lineTo(side((i / 10 - 1) * wide), hem((i / 10 - 1) * wide));
-      c.closePath();
-    };
-    shape();
-    const folds = c.createLinearGradient(-wide * 1.15, 0, wide * 1.15, 0);
-    for (let i = 0; i <= 12; i++) folds.addColorStop(i / 12, (i + Math.floor(age * 5)) % 2 ? "#7c0f22" : "#d42a42");
-    c.fillStyle = folds;
-    c.fill();
-    c.lineWidth = 0.045;
-    c.strokeStyle = "#ffd46b";
-    c.stroke();
-    // 망토 위쪽을 쥔 흰 장갑
-    for (const s of [-1, 1]) {
-      fill(c, "#2a2230", s * wide, top + 0.01, 0.13);
-      fill(c, "#ffffff", s * wide, top + 0.01, 0.1);
-      fill(c, "#ffffff", s * (wide - 0.09), top + 0.06, 0.055);
+  const { data, width } = body.getContext("2d").getImageData(0, 0, body.width, body.height);
+  const w = width / COLS,
+    h = width / ROWS;
+  // 투명한 칸은 건너뛴다.
+  const filled = (i, j) => {
+    for (let v = j * h + 4; v < (j + 1) * h; v += 8)
+      for (let u = i * w + 4; u < (i + 1) * w; u += 8) if (data[4 * (Math.floor(v) * width + Math.floor(u)) + 3] > 90) return true;
+  };
+  const list = [];
+  for (let j = 0; j < ROWS; j++)
+    for (let i = 0; i < COLS; i++) {
+      if (!filled(i, j)) continue;
+      const from = { x: x + (i + 0.5) / COLS - 0.5, y: y + (j + 0.5) / ROWS - 0.5 };
+      const turn = 0.04 + (i + j) * 0.04 + random(0, 0.04), // 뒤집히기 시작하는 때
+        leave = turn + 0.24;
+      const vx = (from.x - x) * 4 + random(-0.8, 1.6),
+        vy = random(-3.4, -1),
+        flip = random(5, 10),
+        phase = random(0, 7),
+        suit = Math.floor(random(0, 4));
+      list.push({
+        ...from, life: random(1.5, 2), fade: 0.25,
+        path(p, age) {
+          const t = Math.max(0, age - leave);
+          p.x = from.x + vx * t + Math.sin(t * 5 + phase) * 0.18 * t;
+          p.y = from.y + vy * t + 1.9 * t * t;
+          p.angle = t * (vx < 0 ? -2.6 : 2.6);
+        },
+        draw(c, age) {
+          const half = clamp((age - turn) / 0.2);
+          if (half < 0.5) {
+            c.scale(Math.max(0.05, Math.cos(half * Math.PI)), 1);
+            return c.drawImage(body, i * w, j * h, w, h, -0.5 / COLS, -0.5 / ROWS, 1 / COLS, 1 / ROWS);
+          }
+          const spin = age < leave ? -Math.cos(half * Math.PI) : Math.cos((age - leave) * flip);
+          c.scale(0.34 * Math.max(0.08, Math.abs(spin)), 0.34);
+          c.fillStyle = spin > 0 ? "#fffdf6" : "#b3202c";
+          c.strokeStyle = "#2b1a1a";
+          c.lineWidth = 0.05;
+          c.beginPath();
+          c.rect(-0.36, -0.5, 0.72, 1);
+          c.fill();
+          c.stroke();
+          if (spin > 0) {
+            c.fillStyle = suit % 2 ? "#d0202e" : "#1b1b22";
+            // 글꼴 크기가 1보다 작으면 그려지지 않는 브라우저가 있어 크게 쓰고 줄인다.
+            c.scale(0.01, 0.01);
+            c.font = "64px serif";
+            c.textAlign = "center";
+            c.textBaseline = "middle";
+            c.fillText(SUITS[suit], 0, 4);
+          } else {
+            c.strokeStyle = "#ffd98a";
+            c.strokeRect(-0.24, -0.38, 0.48, 0.76);
+          }
+        },
+      });
     }
-  });
-  return [
-    scene(x, y, 0.6, (c) => c.drawImage(body, -0.5, -0.5, 1, 1)),
-    ...cards,
-    cloth,
-    ...Array.from({ length: 12 }, () => ({
-      color: "#ffe9a0", glow: true, delay: 0.78, x, y, vx: random(-3, 3), vy: random(-3, 2), drag: 2,
-      size: random(0.05, 0.12), life: random(0.3, 0.6),
-    })),
-  ];
+  return list;
 }
 
 // 마법진에서 다리만 나와 기물을 휘감아 끌고 들어간다.
@@ -296,7 +276,7 @@ export function press(image, x, y) {
   ];
 }
 
-export const SCENES = { ice, cape, kraken };
+export const SCENES = { ice, cards, kraken };
 
 /* ---- 체크메이트 ---- */
 

@@ -18,7 +18,7 @@ const pairs = {
   stomp: "납작하게 찍기",
   ufo: "UFO에 납치",
   ice: "얼음물에 빠뜨리기",
-  cape: "망토 마술",
+  cards: "카드로 흩날리기",
   kraken: "크라켄 소환",
 };
 export const captureNames = { ...pairs, none: "없음" };
@@ -60,7 +60,8 @@ export const style = {
 };
 try {
   const saved = JSON.parse(localStorage.getItem(KEY)) || {};
-  if (saved.mate === "blast") saved.mate = "fly"; // 예전 이름
+  const renamed = { blast: "fly", cape: "cards" }; // 예전 이름
+  for (const key of ["capture", "mate"]) saved[key] = renamed[saved[key]] ?? saved[key];
   for (const key in choices) if (Object.hasOwn(choices[key], saved[key])) style[key] = saved[key];
   if (typeof saved.sound === "boolean") style.sound = saved.sound;
 } catch {

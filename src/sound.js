@@ -68,11 +68,9 @@ const SOUNDS = {
     hiss("lowpass", 1500, 260, 0.55, 0.6, 0.8);
     for (let i = 0; i < 4; i++) tone(260 + i * 60, 520 + i * 70, 0.09, 0.12, 1.05 + i * 0.09);
   },
-  cape: () => {
-    hiss("bandpass", 400, 1500, 0.3, 0.55);
-    hiss("bandpass", 1400, 500, 0.35, 0.5, 0.72);
-    for (let i = 0; i < 9; i++) hiss("highpass", 3800, 2600, 0.04, 0.16, 0.85 + i * 0.07);
-    for (const [i, f] of [880, 1109, 1319].entries()) tone(f, f, 0.3, 0.06, 0.8 + i * 0.07);
+  cards: () => {
+    for (let i = 0; i < 12; i++) hiss("highpass", 3600 + i * 120, 2400, 0.045, 0.2, i * 0.035 + i * i * 0.003);
+    for (const [i, f] of [880, 1109, 1319].entries()) tone(f, f, 0.25, 0.05, 0.1 + i * 0.06);
   },
   kraken: () => {
     tone(330, 660, 0.4, 0.08, 0, "triangle");
