@@ -19,7 +19,9 @@ const MATE_CP = 1500; // 메이트는 최소한 이 정도 평가치로 본다.
 // 이미 기운 국면에서는 승률이 거의 움직이지 않고 평가치는 크게 출렁이므로, 평가치 기준은 점수 크기(share)에 맞춰 커진다.
 const CLEAR = { chance: 10, cp: 300, share: 0.4 };
 // 이보다 짧은 메이트를 놓치면 큰 실수, 이만큼 길면 보기 매우 힘들다고 보아 실수로 본다.
-const LONG_MATE = 10;
+const LONG_MATE = 8;
+// 이보다 짧은 메이트는 찾아도 탁월수로 보지 않는다.
+const DEEP_MATE = 6;
 // 희생이 최선수에 가깝다고 볼 차이. 부정확한 수의 기준과 같다.
 const CLOSE = { chance: 5, cp: 150 };
 // 아쉬운 수가 한눈에 두기 전보다 좋아 보였어야 하는 승률(%p)
@@ -55,8 +57,10 @@ export function judge(
   }
   if (settled) {
     // 3수만 읽어서는 메이트도 이 수도 보이지 않았다. 이어지는 수순마다 되풀이하지 않고 처음 찾은 수에만 준다.
-    const mating = !exchange && !found && !chasing && mates(after) && sight && !mates(sight.cp);
-    const rose = !exchange && !found && clear(after, first.cp);
+    const length = Math.min(mates(first.cp) ? Math.abs(first.mate) : Infinity, Math.abs(replies[0]?.mate ?? 0) + 1);
+    const mating = length >= DEEP_MATE && !exchange && !found && !chasing && mates(after) && sight && !mates(sight.cp);
+    // 짧은 메이트를 뒤늦게 본 것은 크게 올린 수로도 치지 않는다.
+    const rose = !mates(after) && !exchange && !found && clear(after, first.cp);
     // 한눈에 보이는 희생은 차선수보다 뚜렷하게 나을 때만 인정한다. 어차피 메이트당하는 수는 희생이어도 좋은 수가 아니다.
     const hard = !found || (best && second && clear(first.cp, second.cp));
     const near = hard && fell < CLOSE.chance && (best || dropped < CLOSE.cp) && after * sign > -10000;

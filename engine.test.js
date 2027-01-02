@@ -463,8 +463,8 @@ test("메이트를 놓치면 길이에 따라 큰 실수나 실수다", () => {
   const mate = (n, sign = 1) => [{ cp: 10000 * sign, mate: n * sign, moves: ["a"] }];
   const on = { settled: true, sacrifice: () => true };
   assert.equal(grade("w", "x", mate(1), 2500, on), "큰 실수");
-  assert.equal(grade("w", "x", mate(9), 2500, on), "큰 실수");
-  assert.equal(grade("w", "x", mate(10), 2500, on), "실수");
+  assert.equal(grade("w", "x", mate(7), 2500, on), "큰 실수");
+  assert.equal(grade("w", "x", mate(8), 2500, on), "실수");
   assert.equal(grade("w", "x", mate(12), 0, on), "실수");
   assert.equal(grade("b", "x", mate(3, -1), -2500, on), "큰 실수");
   // 더 긴 메이트라도 놓친 것은 아니다.
@@ -474,9 +474,14 @@ test("메이트를 놓치면 길이에 따라 큰 실수나 실수다", () => {
 });
 test("한눈에 안 보이는 메이트를 처음 찾은 수는 탁월수다", () => {
   const mate = [{ cp: 10000, mate: 6, moves: ["a"] }, { cp: 1800, mate: 0, moves: ["b"] }];
-  const on = { settled: true, sight: { cp: 1700, moves: ["b"] } };
+  const after = (n) => [{ cp: 10000, mate: n, moves: ["r"] }];
+  const on = { settled: true, sight: { cp: 1700, moves: ["b"] }, replies: after(5) };
   assert.equal(grade("w", "a", mate, 10000, on), "탁월수");
   assert.equal(grade("w", "a", lines(1900, 1800), 10000, on), "탁월수");
+  assert.notEqual(grade("w", "a", mate, 10000, { ...on, replies: after(4) }), "탁월수");
+  assert.notEqual(grade("w", "a", [{ ...mate[0], mate: 5 }], 10000, { ...on, replies: after(7) }), "탁월수");
+  assert.notEqual(grade("w", "x", lines(0), 10000, { ...on, replies: after(3) }), "탁월수");
+  assert.equal(grade("w", "a", mate, 10000, { ...on, replies: after(1), sacrifice: () => true }), "탁월수");
   assert.notEqual(grade("w", "a", mate, 10000, { ...on, chasing: true }), "탁월수");
   assert.notEqual(grade("w", "a", mate, 10000, { ...on, found: true }), "탁월수");
   assert.notEqual(grade("w", "a", mate, 10000, { ...on, sight: { cp: 10000, moves: ["b"] } }), "탁월수");
