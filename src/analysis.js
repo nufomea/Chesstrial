@@ -178,12 +178,13 @@ function verdict(node) {
     replies: lift(now?.lines),
     glance: now?.glance && lift([now.glance])[0],
     obvious: () => obvious(move, after.moves[0]),
+    mate: move.san.endsWith("#"),
     book: !!lookup(book, move.after),
     sacrifice: () => sacrificed(move),
     settled: settled(was) && settled(now),
   };
-  // 이론수와 강제수는 엔진을 기다리지 않고 정해진다.
-  if (!known.book && !known.forced && (!before || !after)) return null;
+  // 체크메이트, 이론수, 강제수는 엔진을 기다리지 않고 정해진다.
+  if (!known.mate && !known.book && !known.forced && (!before || !after)) return null;
   return { ...judge(move.color, move.lan, lift(before), after && level(after.cp), known), before: before?.[0], after };
 }
 
@@ -492,8 +493,8 @@ function go(node) {
   const { move } = node;
   game = replay({ start: tree.start, moves }, moves.length);
   data = explain(game, move, move && evaluate(new Chess(move.before)));
-  // 이웃한 수로 갈 때만 기물이 미끄러진다. 분석에서는 포획 효과를 쓰지 않는다.
-  if (from && node.parent === from) board.play(game, move, { effect: "none" });
+  // 이웃한 수로 갈 때만 기물이 미끄러진다. 분석에서는 이동과 포획 효과를 쓰지 않는다.
+  if (from && node.parent === from) board.play(game, move, { effect: "none", walk: "none" });
   else if (from?.parent === node) board.back(game, from.move, move);
   else board.set(game, move);
   if (from && node.ply < from.ply) sound("back");

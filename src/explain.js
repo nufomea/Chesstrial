@@ -28,14 +28,15 @@ const CLOSE = { chance: 5, cp: 150 };
 const HOPE = 5;
 
 // 수의 등급을 정한다. lines는 두기 전 국면의 상위 수순, after는 둔 뒤의 점수이며 모두 백 기준이다.
-// book: 이론에 있는 수, forced: 합법수가 하나뿐, exchange: 기물 교환 중의 당연한 포획
+// mate: 체크메이트한 수, book: 이론에 있는 수, forced: 합법수가 하나뿐, exchange: 기물 교환 중의 당연한 포획
 // sacrifice: 기물을 내주는 수인지 알려 주는 함수, settled: 두 점수를 충분히 깊게 읽었는지
 // found, instant: 3수나 1수만 읽어도 이 수가 가장 먼저 보이는지, replies: 둔 뒤 국면의 상위 수순, glance: 둔 뒤 국면을 한눈에 본 수순, obvious: 최선의 응수가 당연한 포획인지 알려 주는 함수
 // sight: 두기 전 국면을 한눈에 본 수순, chasing: 바로 앞 차례에도 이미 메이트 수순이 있었는지
 export function judge(
   color, lan, lines, after,
-  { book, forced, exchange, sacrifice, settled, found, instant, replies = [], glance, obvious, sight, chasing } = {},
+  { mate, book, forced, exchange, sacrifice, settled, found, instant, replies = [], glance, obvious, sight, chasing } = {},
 ) {
+  if (mate) return { name: "체크메이트", kind: "mate", mark: "#" };
   if (book) return { name: "이론수", kind: "book", mark: "/" };
   if (forced) return { name: "강제수", kind: "forced", mark: ">" };
   const sign = color === "w" ? 1 : -1;

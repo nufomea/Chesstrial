@@ -1,4 +1,4 @@
-import { boardNames, captureNames, mateNames, presets, style, setStyle, onStyle, calm } from "./settings.js";
+import { boardNames, moveNames, captureNames, mateNames, presets, style, setStyle, onStyle, calm } from "./settings.js";
 import { shapeNames, materialNames, pieceSrc } from "./pieces.js";
 import { Demo } from "./demo.js";
 
@@ -11,6 +11,7 @@ const groups = [
   { title: "보드", key: "board", names: boardNames },
   { title: "기물 모양", key: "shape", names: shapeNames },
   { title: "기물 재질", key: "material", names: materialNames },
+  { title: "이동 효과", key: "move", names: moveNames, preview: "move", note: "기물을 끌어다 놓으면 이동 효과가 나오지 않아요. 기물을 누른 다음 갈 칸을 눌러 보세요." },
   { title: "잡을 때 효과", key: "capture", names: captureNames, preview: "capture" },
   { title: "체크메이트 효과", key: "mate", names: mateNames, preview: "mate" },
 ];
@@ -52,6 +53,11 @@ for (const group of groups) {
     };
     choices.push({ group, value, button });
     box.append(button);
+  }
+  if (group.note) {
+    const note = document.createElement("small");
+    note.textContent = group.note;
+    box.append(note);
   }
   dialog.querySelector(".options").append(box);
 }

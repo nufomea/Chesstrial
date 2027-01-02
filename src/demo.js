@@ -41,6 +41,8 @@ export class Demo {
       if (this.run !== run) return;
     }
   }
+  // 나이트가 뛰고, 백이 캐슬링하고, 룩이 움직인다.
+  move = () => this.play(21, 3, 350);
   // 24번째 수까지 둔 국면에서 룩이 나이트를 잡는다.
   capture = () => this.play(24, 1, 350);
   mate = () => this.play(OPERA.length - 1, 1, 350);

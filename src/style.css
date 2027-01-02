@@ -502,6 +502,9 @@ textarea {
   overflow: auto;
   overscroll-behavior: contain;
 }
+.options small {
+  grid-column: 1 / -1;
+}
 .options fieldset {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
