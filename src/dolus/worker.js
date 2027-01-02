@@ -31,9 +31,12 @@ onmessage = async ({ data: { start, moves, options } }) => {
     const value = mate ? Math.sign(mate) * 10000 : cp;
     return { cp: sign * value || 0, mate: sign * mate || 0, moves: pv.split(" ") };
   };
+  // 한눈에 본 결과. 분석에서만 쓴다.
+  let first = {};
+  engine.onGlance = (...args) => (first = { glance: line(...args) });
   engine.onSecond = (...second) => result.lines.push(line(...second));
-  engine.onDepth = (depth, ...first) => {
-    result = { depth, lines: [line(...first)] };
+  engine.onDepth = (depth, ...args) => {
+    result = { depth, lines: [line(...args)], ...first };
     postMessage({ ...result, done: false });
   };
   const { time = 0, depth = 0, margin = 0, lines = 1 } = options;

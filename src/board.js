@@ -1,9 +1,11 @@
 import { pieceSrc } from "./pieces.js";
 import { style, onStyle } from "./settings.js";
-import { Effects, EFFECTS } from "./effects.js";
+import { Effects, EFFECTS, MASS, spotlight } from "./effects.js";
 import { sound } from "./sound.js";
 
 const SLIDE = 190; // 기물이 미끄러지는 시간(ms)
+const LEAP = 1000; // 뛰어올라 찍어 누르고 내려설 때까지의 시간(ms)
+const SLAM = 0.34; // 그 가운데 부딪히는 순간
 const WORTH = { p: 0.5, n: 0.8, b: 0.8, r: 1, q: 1.3 }; // 잡은 기물에 따른 보드 흔들림
 const PIECE = { p: "폰", n: "나이트", b: "비숍", r: "룩", q: "퀸", k: "킹" };
 const at = (square) => [square.charCodeAt(0) - 97, 8 - square[1]];
@@ -80,7 +82,8 @@ export class Board {
     this.layer.replaceChildren();
     this.men.clear();
     this.note = null;
-    this.root.classList.remove("over");
+    this.root.classList.remove("over", "lights");
+    for (const square of this.squares.values()) square.classList.remove("lit");
     for (const piece of chess.board().flat()) if (piece) this.add(piece.square, piece);
     this.select(null);
     this.highlight(chess, last);
@@ -129,7 +132,9 @@ export class Board {
     if (victim) men.delete(victimAt);
     men.set(move.to, mover);
     if (move.promotion) mover.type = move.promotion; // 그림은 도착할 때 바꾼다.
-    this.slide(mover.node, move.to, from);
+    const stomp = victim && effect === "stomp";
+    if (stomp) this.leap(mover.node, victimAt, move.to, from);
+    else this.slide(mover.node, move.to, from);
     if (move.isKingsideCastle() || move.isQueensideCastle()) {
       const [a, b] = move.isKingsideCastle() ? "hf" : "ad";
       const rook = men.get(a + move.from[1]);
@@ -144,9 +149,10 @@ export class Board {
         if (this.round !== round) return resolve();
         if (move.promotion) mover.node.src = this.source(mover);
         if (victim) {
-          victim.node.remove();
+          if (stomp) this.flatten(victim.node);
+          else victim.node.remove();
           this.strike(victim, victimAt, move, effect);
-          if (effect !== "none") this.shake(WORTH[victim.type]);
+          if (effect !== "none" && effect !== "ufo") this.shake(WORTH[victim.type] * (stomp ? 1.5 : 1));
         }
         if (!this.mute) sound(victim ? effect : "move");
         resolve();
@@ -156,7 +162,7 @@ export class Board {
       setTimeout(() => {
         const i = this.pending.indexOf(hit);
         if (i >= 0) this.pending.splice(i, 1)[0]();
-      }, from ? 40 : SLIDE - 30);
+      }, stomp ? LEAP * SLAM : from ? 40 : SLIDE - 30);
     });
     return this.round === round;
   }
@@ -168,6 +174,37 @@ export class Board {
       duration: SLIDE,
       easing: "cubic-bezier(.5,0,.3,1)",
     });
+  }
+  // victim의 칸 위로 뛰어올라 내리찍고 square에 선다. 둘이 다른 것은 앙파상뿐이다.
+  leap(node, victimAt, square, from = node.style.transform) {
+    this.put(node, victimAt);
+    const at = node.style.transform;
+    this.put(node, square);
+    this.layer.append(node);
+    node.animate(
+      [
+        { transform: from, easing: "cubic-bezier(.2,.7,.4,1)" },
+        { transform: `${at} translateY(-130%) scale(1.3)`, offset: 0.2, easing: "cubic-bezier(.7,0,1,.6)" },
+        { transform: `${at} scale(1.18, .8)`, offset: SLAM },
+        { transform: `${at} translateY(-13%) scale(.96, 1.06)`, offset: 0.42 },
+        { transform: `${at} translateY(-13%)`, offset: 0.8 },
+        { transform: node.style.transform },
+      ],
+      { duration: LEAP },
+    );
+  }
+  flatten(node) {
+    this.layer.append(node); // 찍은 기물의 앞에 보이게 한다.
+    const base = node.style.transform;
+    node.animate(
+      [
+        { transform: base },
+        { transform: `${base} scale(1.55, .22)`, offset: 0.1 },
+        { transform: `${base} scale(1.6, .2)`, offset: 0.65, opacity: 1 },
+        { transform: `${base} scale(1.75, .06)`, opacity: 0 },
+      ],
+      { duration: LEAP * (1 - SLAM) },
+    ).finished.then(() => node.remove(), () => {});
   }
   // move를 무른다. chess는 무른 뒤의 상태, last는 그 앞의 수다.
   back(chess, move, last) {
@@ -212,7 +249,21 @@ export class Board {
       })
       .sort((a, b) => a.distance - b.distance);
     if (!this.mute) sound(mate ? "mate" : "topple");
+    if (effect === "spotlight") {
+      this.shake(1.6);
+      return this.lightUp(color, king, round);
+    }
     if (mate) this.root.classList.add("over"), this.shake(1.6);
+    if (MASS[effect]) {
+      const { list, time } = MASS[effect](
+        order.map(({ man, x, y, distance }) => ({ image: man.node, x: x + 0.5, y: y + 0.5, distance })),
+      );
+      for (const { man, square } of order) man.node.remove(), this.men.delete(square);
+      this.effects.add(list);
+      if (!this.mute) sound(effect);
+      await wait(time * 1000);
+      return this.round === round;
+    }
     const run = order.map(async ({ square, man, x, y, distance }) => {
       await wait(distance ? 260 + distance * 130 : 0);
       if (this.round !== round) return;
@@ -248,6 +299,27 @@ export class Board {
       await wait(effect === "sand" ? 1500 : 900);
     });
     await Promise.all(run);
+    return this.round === round;
+  }
+
+  // 보드의 불을 끄고 이긴 쪽 기물만 하나씩 비춘다.
+  async lightUp(loser, king, round) {
+    this.root.classList.add("lights");
+    await wait(650);
+    const winners = [...this.men]
+      .filter(([, m]) => m.color !== loser)
+      .map(([square, man]) => ({ square, man, spot: this.spot(square) }))
+      .sort((a, b) => (b.man.type === "k") - (a.man.type === "k") ||
+        Math.hypot(a.spot[0] - king[0], a.spot[1] - king[1]) - Math.hypot(b.spot[0] - king[0], b.spot[1] - king[1]));
+    for (const { square, man, spot: [x, y] } of winners) {
+      if (this.round !== round) return false;
+      man.node.classList.add("lit");
+      this.squares.get(square).classList.add("lit");
+      this.effects.add(spotlight(x + 0.5, y + 0.5));
+      if (!this.mute) sound("light");
+      await wait(man.type === "k" ? 420 : 110);
+    }
+    await wait(900);
     return this.round === round;
   }
 

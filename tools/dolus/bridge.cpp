@@ -15,6 +15,9 @@ EM_JS(void, report, (int depth, int cp, int mate, const char* pv), { Module.onDe
 // 차선수의 { 차례 기준 점수, 메이트까지 남은 수, 수 }를 알린다.
 EM_JS(void, report_second, (int cp, int mate, const char* move), { Module.onSecond?.(cp, mate, UTF8ToString(move)); });
 
+// 한눈에 본 { 차례 기준 점수, 메이트까지 남은 수, 수 }를 알린다.
+EM_JS(void, report_glance, (int cp, int mate, const char* move), { Module.onGlance?.(cp, mate, UTF8ToString(move)); });
+
 static int mate_of(core::Value v) {
     if (v >= core::MATE_IN_MAX_PLY) return (core::VALUE_MATE - v + 1) / 2;
     if (v <= core::MATED_IN_MAX_PLY) return -((core::VALUE_MATE + v + 1) / 2);
@@ -27,6 +30,20 @@ static search::ThreadPool& pool() {
     static const bool started = (tt.resize(search::EngineOptions().hash_mb), p.seed_rng(0), true);
     (void)started;
     return p;
+}
+
+// 얕게만 읽는다. 앞서 깊이 읽은 기억이 섞이지 않도록 따로 둔 작은 전치표를 매번 비우고 쓴다.
+static void glance(const char* fen, const std::vector<core::Move>& list) {
+    static search::TranspositionTable tt;
+    static search::ThreadPool p(tt);
+    static const bool started = (tt.resize(1), true);
+    (void)started;
+    tt.clear();
+    p.main().clear_history();
+    search::SearchLimits limits;
+    limits.depth = 3;
+    const auto r = p.go(fen, list, limits, {}, {}, {});
+    if (r.ok && r.best != core::MOVE_NONE) report_glance(r.score_stm, mate_of(r.score_stm), game::to_uci(r.best).c_str());
 }
 
 // 최선수를 뺀 수 가운데 가장 높은 점수를 얕은 깊이부터 다시 읽는다. ms 안에 끝난 가장 깊은 결과를 알린다(0은 제한 없음).
@@ -86,6 +103,7 @@ EMSCRIPTEN_KEEPALIVE const char* go(const char* fen, const char* moves, int ms, 
         pos.do_move(m, states[list.size() + 1]);
         list.push_back(m);
     }
+    if (second >= 0) glance(fen, list);
     search::SelectionPolicy policy;
     policy.random_margin_cp = margin;
     search::SearchLimits limits;

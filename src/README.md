@@ -20,7 +20,7 @@ PeerJS로 두 브라우저를 잇는다. 주기적으로 상태를 확인해 끊
 
 ### src/effects.js, src/sound.js
 
-효과는 조각 목록을 반환하는 함수다. 추가하면 settings.js의 이름과 sound.js의 소리를 함께 등록한다.
+효과는 조각 목록을 반환하는 함수다. 기물 하나마다 따로 도는 효과는 EFFECTS에, 모든 기물을 한꺼번에 다루는 체크메이트 효과는 MASS에 둔다. 납작하게 찍기와 승자만 비추기는 기물과 칸 자체를 움직이므로 board.js가 그린다. 추가하면 settings.js의 이름과 sound.js의 소리를 함께 등록한다.
 
 ### src/pieces.js
 

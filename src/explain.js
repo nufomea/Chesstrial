@@ -10,7 +10,7 @@ export const winChance = (cp) => 100 / (1 + Math.exp(-WIN_SLOPE * cp));
 const ERRORS = [
   { name: "큰 실수", kind: "blunder", mark: "??", chance: 20, cp: 500 },
   { name: "실수", kind: "mistake", mark: "?", chance: 10, cp: 300 },
-  { name: "아쉬운 수", kind: "slip", mark: "?!", chance: 5, cp: 150 },
+  { name: "부정확한 수", kind: "slip", mark: "?!", chance: 5, cp: 150 },
 ];
 const MATE_CP = 1500; // 메이트는 최소한 이 정도 평가치로 본다.
 const SAFE = 90; // 두고 나서도 승률이 이 이상이면 평가치가 떨어져도 아쉬운 수까지만 준다.
@@ -26,37 +26,57 @@ const RISE = { chance: 10, cp: 300 },
   CLOSE = 3,
   EVEN = 45;
 
+// 아쉬운 수: 부정확한 수 가운데, 한눈에는 두기 전보다 좋아 보였고(hope%p) 깊이 읽은 값보다도 이만큼 좋아 보였던 수
+const TEMPT = { chance: 10, cp: 300, hope: 5 };
+// 흥미로운 수: 상대가 최선으로 받으면 동등하거나 조금 나쁘지만(LEVEL), 그 밖의 응수에는 좋아지는(PAYOFF 이상) 수.
+const LEVEL = [40, 55],
+  PAYOFF = 60;
+
 // 수의 등급을 정한다. lines는 두기 전 국면의 상위 수순, after는 둔 뒤의 점수이며 모두 백 기준이다.
 // book: 이론에 있는 수, forced: 합법수가 하나뿐, exchange: 기물 교환 중의 당연한 포획
 // sacrifice: 기물을 내주는 수인지 알려 주는 함수, settled: 두 점수를 충분히 깊게 읽었는지
-export function judge(color, lan, lines, after, { book, forced, exchange, sacrifice, settled } = {}) {
-  if (book) return { name: "이론수", kind: "book", mark: "📖" };
-  if (forced) return { name: "강제수", kind: "forced", mark: "→" };
+// replies: 둔 뒤 국면의 상위 수순, glance: 둔 뒤 국면을 한눈에 본 수순, obvious: 최선의 응수가 당연한 포획인지 알려 주는 함수
+export function judge(
+  color, lan, lines, after,
+  { book, forced, exchange, sacrifice, settled, replies = [], glance, obvious } = {},
+) {
+  if (book) return { name: "이론수", kind: "book", mark: "/" };
+  if (forced) return { name: "강제수", kind: "forced", mark: ">" };
   const sign = color === "w" ? 1 : -1;
   const chance = (cp) => winChance(cp * sign);
   const [first, second] = lines;
   const fell = chance(first.cp) - chance(after);
   const dropped = cpDrop(first.cp * sign, after * sign);
+  const reached = (limit, from, to) =>
+    chance(from) - chance(to) >= limit.chance || cpDrop(from * sign, to * sign) >= limit.cp;
   if (settled) {
-    const rose =
-      !exchange && chance(first.cp) < SAFE && chance(after) >= HOLD &&
-      (-fell >= RISE.chance || cpDrop(after * sign, first.cp * sign) >= RISE.cp);
+    const rose = !exchange && chance(first.cp) < SAFE && chance(after) >= HOLD && reached(RISE, after, first.cp);
     const mates = (cp) => cp * sign >= 10000;
     const needed = second ? chance(second.cp) < SAFE || (mates(after) && !mates(second.cp)) : chance(first.cp) < SAFE;
     const given = needed && fell < CLOSE && chance(after) >= EVEN && sacrifice?.();
     if (rose || given) return { name: "탁월수", kind: "brilliant", mark: "!!", why: given ? "sacrifice" : "rise" };
   }
-  if (first.moves[0] === lan) {
-    const only =
-      second && !exchange && chance(first.cp) - chance(second.cp) >= GAP &&
-      chance(first.cp) >= HOLD && chance(second.cp) < WINNING;
-    return only ? { name: "유일수", kind: "only", mark: "!" } : { name: "최선수", kind: "best", mark: "★" };
-  }
+  const best = first.moves[0] === lan;
+  if (
+    best && second && !exchange && chance(first.cp) - chance(second.cp) >= GAP &&
+    chance(first.cp) >= HOLD && chance(second.cp) < WINNING
+  )
+    return { name: "유일수", kind: "only", mark: "!" };
+  const [reply, other] = replies;
+  if (
+    settled && other && glance && !exchange && fell < GAP && chance(after) >= LEVEL[0] && chance(after) <= LEVEL[1] &&
+    chance(other.cp) >= PAYOFF && chance(other.cp) - chance(after) >= GAP &&
+    glance.moves[0] !== reply.moves[0] && !obvious?.()
+  )
+    return { name: "흥미로운 수", kind: "interesting", mark: "!?", why: "trap" };
+  if (best) return { name: "최선수", kind: "best", mark: "+" };
   for (const { name, kind, mark, chance: limit, cp } of ERRORS) {
-    if (fell >= limit || (dropped >= cp && (kind === "slip" || chance(after) < SAFE)))
-      return { name, kind, mark, bad: true };
+    if (fell < limit && !(dropped >= cp && (kind === "slip" || chance(after) < SAFE))) continue;
+    if (kind === "slip" && settled && glance && chance(glance.cp) - chance(first.cp) >= TEMPT.hope && reached(TEMPT, glance.cp, after))
+      return { name: "아쉬운 수", kind: "regret", mark: "−", bad: true, why: "tempting" };
+    return { name, kind, mark, bad: true };
   }
-  return { name: "좋은 수", kind: "good", mark: "✓" };
+  return { name: "좋은 수", kind: "good", mark: "=" };
 }
 
 // 둔 쪽 기준 평가치 하락폭. 메이트는 비교할 수 있는 크기로 줄인다.

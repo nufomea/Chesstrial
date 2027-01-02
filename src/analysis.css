@@ -109,7 +109,8 @@ section article {
   stroke-width: 1.5;
   stroke-dasharray: 4 4;
 }
-#graph circle {
+#graph circle,
+#graph .mark {
   stroke: var(--card);
   stroke-width: 2;
 }
@@ -118,6 +119,12 @@ section article {
 }
 #graph .blunder {
   fill: var(--blunder);
+}
+#graph .brilliant {
+  fill: #14a89a;
+}
+#graph .only {
+  fill: var(--arrow);
 }
 #graph .now {
   fill: none;
@@ -138,7 +145,8 @@ section article {
 }
 .legend {
   display: flex;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 4px 14px;
 }
 .legend i {
   display: inline-block;
@@ -161,6 +169,14 @@ i.black {
 .legend .blunder {
   background: var(--blunder);
 }
+.legend .brilliant,
+.legend .only {
+  transform: rotate(45deg) scale(0.85);
+  background: #14a89a;
+}
+.legend .only {
+  background: var(--arrow);
+}
 .badge {
   display: inline-grid;
   place-items: center;
@@ -172,6 +188,16 @@ i.black {
   color: white;
   background: var(--good);
 }
+.badge.good {
+  background: #4d8f74;
+}
+.badge.interesting {
+  background: #c65bb8;
+}
+.badge.regret {
+  background: #d8c04a;
+  color: #141821;
+}
 .badge.slip,
 .badge.mistake {
   background: var(--mistake);
@@ -182,6 +208,7 @@ i.black {
 }
 .badge.book {
   background: #f3e3c3;
+  color: #5c4317;
 }
 .badge.brilliant {
   background: #14a89a;
@@ -203,6 +230,10 @@ i.black {
   vertical-align: middle;
   background: #173d2d;
 }
+.chip.interesting {
+  background: #4b2146;
+}
+.chip.regret,
 .chip.slip,
 .chip.mistake {
   background: #4a3710;

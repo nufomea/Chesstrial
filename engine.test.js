@@ -9,7 +9,7 @@ import { Chess } from "chess.js";
 import { Position, uci } from "./src/position.js";
 import { evaluate, evaluatePosition } from "./src/evaluate.js";
 import { weights } from "./src/weights.js";
-import { search } from "./src/search.js";
+import { glance, search } from "./src/search.js";
 import { explain, judge } from "./src/explain.js";
 import { buildBook, lookup } from "./src/openings.js";
 import { findTactics, isSacrifice, MEANING } from "./src/tactics.js";
@@ -23,6 +23,11 @@ const FENS = [
   "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
   "4k3/P4ppp/8/3pP3/8/2b5/1P3PPP/R3K2R w KQ d6 0 1",
 ];
+const pvFen = (fen, moves) => {
+  const game = new Chess(fen);
+  for (const move of moves.split(" ").filter(Boolean)) game.move(move);
+  return game.fen();
+};
 const cps = (pgn) => evaluate(replay(parse(pgn), parse(pgn).moves.length)).rows.map((r) => r.cp);
 
 test("탐색 보드의 합법수 수 (perft)", () => {
@@ -156,7 +161,7 @@ test("수의 등급은 둔 쪽의 손해로 정한다", () => {
   assert.equal(grade("b", "x", lines(0), -400), "좋은 수");
   assert.equal(grade("b", "x", lines(0), 400), "큰 실수");
   assert.equal(grade("w", "x", lines(0), -140), "실수");
-  assert.equal(grade("w", "x", lines(0), -50), "아쉬운 수");
+  assert.equal(grade("w", "x", lines(0), -50), "부정확한 수");
   assert.equal(grade("w", "x", lines(0), -30), "좋은 수");
 });
 test("지는 국면에서도 평가치가 크게 떨어지면 실수다", () => {
@@ -166,8 +171,8 @@ test("지는 국면에서도 평가치가 크게 떨어지면 실수다", () => 
   assert.equal(grade("w", "x", lines(-500), -10000), "큰 실수");
   assert.equal(grade("w", "x", lines(-2000), -10000), "좋은 수");
 });
-test("여전히 이기고 있으면 평가치가 떨어져도 아쉬운 수까지만 준다", () => {
-  assert.equal(grade("w", "x", lines(2000), 1100), "아쉬운 수");
+test("여전히 이기고 있으면 평가치가 떨어져도 부정확한 수까지만 준다", () => {
+  assert.equal(grade("w", "x", lines(2000), 1100), "부정확한 수");
   assert.equal(grade("w", "x", lines(10000), 1500), "좋은 수");
   assert.equal(grade("w", "x", lines(10000), 0), "큰 실수");
 });
@@ -293,8 +298,8 @@ test("Dolus 3 WebAssembly가 원본과 같은 수와 점수를 낸다", async ()
     ["r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1", "", ["d5e6", 12, -121, 0]],
     [new Chess().fen(), "e2e4 e7e5 g1f3 b8c6 f1c4 c6d4", ["d2d3", 12, 43, 0]],
   ]) {
-    let last, second;
-    const engine = await createDolus({ wasmBinary: file("dolus.wasm"), onDepth: (...args) => (last = args), onSecond: (...args) => (second = args) });
+    let last, second, first;
+    const engine = await createDolus({ wasmBinary: file("dolus.wasm"), onDepth: (...args) => (last = args), onSecond: (...args) => (second = args), onGlance: (...args) => (first = args) });
     const at = engine._malloc(net.length);
     engine.HEAPU8.set(net, at);
     assert.equal(engine.ccall("load", "number", ["number", "number"], [at, net.length]), 1);
@@ -302,6 +307,7 @@ test("Dolus 3 WebAssembly가 원본과 같은 수와 점수를 낸다", async ()
     const pv = last.pop().split(" ");
     assert.deepEqual([best, ...last], expected);
     assert.equal(pv[0], best);
+    assert.ok(new Chess(pvFen(fen, moves)).moves({ verbose: true }).some((m) => m.lan === first[2]));
     assert.notEqual(second[2], best);
     assert.ok(second[0] <= last[1]);
     const game = new Chess(fen);
@@ -378,4 +384,39 @@ test("크게 올린 수와 희생이면서 좋은 수는 탁월수다", () => {
   assert.equal(grade("w", "a", lines(1500, 1400), 1500, gift), "최선수");
   assert.equal(grade("w", "a", lines(10000, 1400), 10000, gift), "탁월수");
   assert.equal(grade("w", "x", lines(0), 300, { ...gift, book: true }), "이론수");
+});
+
+test("폰만 내주는 수는 희생이 아니다", () => {
+  assert.ok(!isSacrifice(fenOf("1. e4 e5"), "f2f4"));
+  assert.ok(!isSacrifice(fenOf("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5"), "b2b4"));
+  assert.ok(!isSacrifice(START, "e2e4"));
+});
+test("얼핏 좋아 보였던 부정확한 수는 아쉬운 수다", () => {
+  const seen = (cp) => ({ settled: true, glance: { cp, moves: ["r"] } });
+  assert.equal(grade("w", "x", lines(0), -50, seen(250)), "아쉬운 수");
+  assert.equal(grade("b", "x", lines(0), 50, seen(-250)), "아쉬운 수");
+  assert.equal(grade("w", "x", lines(0), -50, seen(-40)), "부정확한 수");
+  assert.equal(grade("w", "x", lines(0), -100, seen(250)), "실수");
+  assert.equal(grade("w", "x", lines(0), -400, seen(10000)), "큰 실수");
+  assert.equal(grade("w", "x", lines(0), -10, seen(250)), "좋은 수");
+});
+test("상대가 찾기 어려운 응수 하나로만 버티는 수는 흥미로운 수다", () => {
+  const trap = (best, next, seen = "b") => ({
+    settled: true, replies: [{ cp: best, moves: ["a"] }, { cp: next, moves: ["b"] }], glance: { cp: 0, moves: [seen] },
+  });
+  assert.equal(grade("w", "x", lines(30), 0, trap(0, 200)), "흥미로운 수");
+  assert.equal(grade("b", "x", lines(-30), 0, trap(0, -200)), "흥미로운 수");
+  assert.equal(grade("w", "x", lines(30), -40, trap(-40, 200)), "흥미로운 수");
+  assert.equal(grade("w", "x", lines(30), 0, trap(0, 200, "a")), "좋은 수");
+  assert.equal(grade("w", "x", lines(30), 0, { ...trap(0, 200), obvious: () => true }), "좋은 수");
+  assert.equal(grade("w", "x", lines(30), 0, trap(0, 40)), "좋은 수");
+  assert.equal(grade("w", "x", lines(30), -90, trap(-90, 200)), "실수");
+  assert.equal(grade("w", "x", lines(230), 200, trap(200, 500)), "좋은 수");
+});
+test("한눈에 보는 탐색은 국면과 이후 탐색을 바꾸지 않는다", () => {
+  const pos = new Position(FENS[1]);
+  const before = [pos.h1, pos.h2, ...pos.board].join();
+  const line = glance(pos);
+  assert.equal([pos.h1, pos.h2, ...pos.board].join(), before);
+  assert.ok(pos.legal().some((m) => uci(m) === line.moves[0]));
 });
