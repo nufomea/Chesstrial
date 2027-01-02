@@ -40,16 +40,14 @@ export function leave([x, y], [dx, dy] = [0, 0]) {
 export const pace = {
   none: () => 190,
   rainbow: (points) => Math.min(520, 240 + 45 * length(points)),
-auto: () => 700, // 멀수록 빨리 달려 같은 시간에 도착한다.
+  // 가까우면 짧게 끝내고, 멀어도 0.6초를 넘기지 않는다.
+  auto: (points) => Math.min(600, 230 + 95 * length(points)),
 };
 
-// 0~1의 시간에 대한 [간 거리, 가속(+1)·감속(-1)의 세기]. 모터처럼 일정하게 가속해 달리다가 일정하게 멈춘다.
-const RAMP = 0.32;
+// 0~1의 시간에 대한 [간 거리, 가속(+1)·감속(-1)의 세기]. 천천히 출발해 가운데에서 가장 빠르고 다시 천천히 멈춘다.
 function motor(t) {
-  const top = 1 / (1 - RAMP);
-  if (t < RAMP) return [(top * t * t) / (2 * RAMP), Math.sin((t / RAMP) * Math.PI)];
-  if (t > 1 - RAMP) return [1 - (top * (1 - t) ** 2) / (2 * RAMP), -Math.sin(((1 - t) / RAMP) * Math.PI)];
-  return [top * (t - RAMP / 2), 0];
+  const P = 2.7;
+  return [t < 0.5 ? (2 * t) ** P / 2 : 1 - (2 - 2 * t) ** P / 2, Math.sin(t * Math.PI * 2)];
 }
 const glide = (t) => [t * t * (3 - 2 * t), 0];
 
@@ -57,6 +55,7 @@ const glide = (t) => [t * t * (3 - 2 * t), 0];
 // driven이면 꺾이는 곳마다 멈췄다가 다시 달리고, 가속할 때 뒤로, 멈출 때 앞으로 기운다.
 export function schedule(points, wait, time, driven = false) {
   const total = wait + time;
+  const rest = driven ? 0.15 : 0; // 멈춘 뒤 차체가 출렁이는 시간의 몫
   const legs = driven ? points.slice(1).map((p, i) => [points[i], p]) : [points];
   const share = legs.map((leg) => Math.sqrt(length(leg)));
   const whole = share.reduce((a, b) => a + b);
@@ -69,24 +68,30 @@ export function schedule(points, wait, time, driven = false) {
     const steps = Math.max(10, Math.round((40 * share[n]) / whole));
     for (let i = 1; i <= steps; i++) {
       const [done, force] = (driven ? motor : glide)(i / steps);
-      let rest = size * done,
+      let left = size * done,
         k = 0,
         part;
-      while (rest > (part = length(leg.slice(k, k + 2))) && k < leg.length - 2) rest -= part, k++;
+      while (left > (part = length(leg.slice(k, k + 2))) && k < leg.length - 2) left -= part, k++;
       const [a, b] = [leg[k], leg[k + 1]];
-      const u = part ? Math.min(1, rest / part) : 1;
+      const u = part ? Math.min(1, left / part) : 1;
       const side = Math.sign(Math.round((b[0] - a[0]) * 10));
       frames.push({
-        offset: Math.min(1, (wait + ((begun + (share[n] * i) / steps) / whole) * time) / total),
+        offset: Math.min(1, (wait + ((begun + (share[n] * i) / steps) / whole) * time * (1 - rest)) / total),
         x: mix(a[0], b[0], u), y: mix(a[1], b[1], u), gone: before + size * done,
         angle: Math.atan2(b[1] - a[1], b[0] - a[0]), force,
-        lean: -side * force * Math.min(9, 3 + size * 1.5),
+        lean: -side * force * Math.min(15, 6 + size * 2.5),
         shake: driven && i < steps ? (i % 2 ? 0.9 : -0.9) : 0,
       });
     }
     begun += share[n];
     before += size;
   });
+  if (driven) {
+    const end = frames.at(-1);
+    const side = Math.sign(Math.round((points.at(-1)[0] - points.at(-2)[0]) * 10));
+    const from = end.offset;
+    for (let i = 1; i <= 8; i++) frames.push({ ...end, offset: mix(from, 1, i / 8), force: 0, shake: 0, lean: -side * 5 * Math.sin((i / 8) * Math.PI * 2) * (1 - i / 8) });
+  }
   return frames;
 }
 function between(frames, key, value) {
@@ -111,15 +116,39 @@ export function wheels(animation, frames) {
       p.roll = (now.gone / R) * (Math.cos(now.angle) < -0.1 ? -1 : 1);
       p.moving = now.gone > 0;
       p.force = now.force;
+      const clock = performance.now();
+      if (p.clock) p.speed = ((now.gone - p.gone) / Math.max(4, clock - p.clock)) * 1000;
+      p.clock = clock;
+      p.gone = now.gone;
+      p.heading = now.angle;
       // 보드를 벗어나는 기물과 함께 옅어진다.
       p.alpha = clamp(Math.min(p.x + 1, 9 - p.x, p.y + 1, 9 - p.y) / 0.4);
     },
     draw(c) {
       if (!this.moving || !this.life) return;
+      // 빠를수록 길어지는 바람 자국
+      const dash = Math.min(1.5, ((this.speed || 0) - 3) * 0.12);
+      if (dash > 0) {
+        c.save();
+        c.rotate(this.heading);
+        c.lineWidth = 0.035;
+        c.lineCap = "round";
+        for (const [lane, reach] of [[-0.26, 0.7], [0, 1], [0.26, 0.8]]) {
+          const streak = c.createLinearGradient(-0.35, 0, -0.35 - dash * reach, 0);
+          streak.addColorStop(0, "#ffffffb0");
+          streak.addColorStop(1, "#ffffff00");
+          c.strokeStyle = streak;
+          c.beginPath();
+          c.moveTo(-0.35, lane);
+          c.lineTo(-0.35 - dash * reach, lane);
+          c.stroke();
+        }
+        c.restore();
+      }
       c.fillStyle = "#232a36";
       c.fillRect(-0.3, 0.345, 0.6, 0.075);
       // 달릴 때는 초록, 멈출 때는 빨간 등
-      c.fillStyle = this.force < 0 ? "#ff4d4d" : "#5df2a0";
+      c.fillStyle = this.force < -0.05 ? "#ff4d4d" : "#5df2a0";
       c.fillRect(-0.05, 0.362, 0.1, 0.036);
       for (const x of [-0.22, 0.22]) {
         c.fillStyle = "#11151c";

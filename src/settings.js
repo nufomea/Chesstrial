@@ -24,16 +24,16 @@ const pairs = {
   kraken: "크라켄 소환",
   auto: "자동 체스판",
 };
-export const moveNames = { none: "기본", auto: "자동 체스판", rainbow: "무지개 발자국" };
-export const captureNames = { ...pairs, none: "없음" };
+export const moveNames = { none: "없음", auto: "자동 체스판", rainbow: "무지개 발자국" };
+export const captureNames = { none: "없음", ...pairs };
 export const mateNames = {
+  none: "없음",
   ...pairs,
   topple: "모두 쓰러지기",
   spotlight: "승자만 비추기",
   tornado: "토네이도에 휩쓸리기",
   sniper: "스나이퍼 저격",
   wave: "파도에 휩쓸리기",
-  none: "없음",
 };
 // 한 번에 고르는 보드와 기물 조합
 export const presets = {
@@ -57,21 +57,24 @@ const choices = {
 };
 
 const KEY = "chesstrial-style";
-// 기기에서 '동작 줄이기'를 켰으면 효과를 끈 채로 시작한다. 직접 고르면 그 선택을 따른다.
+// 기기에서 '동작 줄이기'를 켰는지
 export const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+// 효과는 모두 꺼진 채로 시작하고, 쓰는 사람이 직접 고른다.
 export const style = {
   board: "walnut",
   shape: "classic",
   material: "gold",
   move: "none",
-  capture: calm ? "none" : "shatter",
-  mate: calm ? "none" : "topple",
+  capture: "none",
+  mate: "none",
   sound: true,
 };
 try {
   const saved = JSON.parse(localStorage.getItem(KEY)) || {};
   const renamed = { blast: "fly", cape: "cards" }; // 예전 이름
   for (const key of ["capture", "mate"]) saved[key] = renamed[saved[key]] ?? saved[key];
+  // 예전에는 고르지 않아도 이 효과들이 저장되었다.
+  if (!saved.picked) for (const [key, old] of [["capture", "shatter"], ["mate", "topple"]]) if (saved[key] === old) saved[key] = "none";
   for (const key in choices) if (Object.hasOwn(choices[key], saved[key])) style[key] = saved[key];
   style.material = fitMaterial(style.shape, style.material);
   if (typeof saved.sound === "boolean") style.sound = saved.sound;
@@ -85,7 +88,7 @@ export function setStyle(values) {
   Object.assign(style, values);
   style.material = fitMaterial(style.shape, style.material);
   try {
-    localStorage.setItem(KEY, JSON.stringify(style));
+    localStorage.setItem(KEY, JSON.stringify({ ...style, picked: true }));
   } catch {
     // 저장하지 못해도 이번 화면에는 적용한다.
   }

@@ -1,6 +1,7 @@
-import { boardNames, specialBoards, moveNames, captureNames, mateNames, presets, style, setStyle, onStyle, calm } from "./settings.js";
+import { boardNames, specialBoards, moveNames, captureNames, mateNames, presets, style, setStyle, onStyle } from "./settings.js";
 import { shapeNames, materialNames, specialNames, pieceSrc } from "./pieces.js";
 import { Demo } from "./demo.js";
+import "./snowfall.js";
 
 // 보드, 기물, 효과를 고르는 설정 창
 const dialog = document.querySelector("#studio");
@@ -66,7 +67,6 @@ for (const group of groups) {
 }
 const toggle = dialog.querySelector("#sound");
 toggle.onchange = () => setStyle({ sound: toggle.checked });
-dialog.querySelector("#calm").hidden = !calm;
 
 function refresh() {
   // 모양마다 고를 수 있는 재질이 다르다.
