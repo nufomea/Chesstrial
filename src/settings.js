@@ -47,6 +47,14 @@ export const presets = {
   sea: { name: "바다", board: "sea", shape: "classic", material: "sea" },
   glass: { name: "유리", board: "glass", shape: "classic", material: "glass" },
 };
+// 만듦새의 등급. 꾸미기 단추의 색으로만 보여 주며, 아직 매기지 않은 것은 적지 않는다.
+// 일반(common): 별다른 것 없음, 희귀(rare): 그럭저럭, 영웅(epic): 괜찮음, 전설(legend): 뛰어남, 신화(myth): 특수 효과까지 붙음
+export const tiers = {
+  board: { snow: "myth", sea: "legend" },
+  capture: { cards: "epic" },
+  mate: { cards: "epic" },
+};
+export const tierNames = { common: "일반", rare: "희귀", epic: "영웅", legend: "전설", myth: "신화" };
 const choices = {
   board: { ...boardNames, ...specialBoards },
   shape: shapeNames,
