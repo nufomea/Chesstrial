@@ -14,14 +14,19 @@ export const captureNames = {
   slash: "두 동강",
   burn: "불태우기",
   sand: "모래로 흩날리기",
+  stomp: "납작하게 찍기",
+  ufo: "UFO에 납치",
   none: "없음",
 };
 export const mateNames = {
   topple: "모두 쓰러지기",
   shatter: "모두 부서지기",
-  blast: "폭풍에 날아가기",
+  blast: "날려버리기",
   burn: "재가 되기",
   sand: "모래로 사라지기",
+  spotlight: "승자만 비추기",
+  ufo: "UFO에 납치",
+  tornado: "토네이도에 휩쓸리기",
   none: "없음",
 };
 // 한 번에 고르는 보드와 기물 조합

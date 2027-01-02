@@ -360,3 +360,13 @@ export function search(position, options = {}) {
 }
 
 const rank = ({ cp, mate }) => (mate ? cp - Math.sign(mate) * Math.abs(mate) : cp);
+
+// 사람이 한눈에 보는 정도의 얕은 탐색. 앞서 깊이 읽은 기억이 섞이지 않도록 해시를 바꾸어 전치표를 따로 쓴다.
+export const GLANCE = 3;
+export function glance(position) {
+  const salt = (Math.random() * 2 ** 32) | 0;
+  position.h1 ^= salt;
+  const { lines } = search(position, { depth: GLANCE });
+  position.h1 ^= salt;
+  return lines[0];
+}

@@ -35,7 +35,8 @@ export class Effects {
       p.age = (p.age ?? -(p.delay || 0)) + dt;
       if (p.age > p.life) return false;
       if (p.age < 0 && !p.hold) return true;
-      if (p.age > 0) {
+      if (p.path) p.path(p, Math.max(0, p.age));
+      else if (p.age > 0) {
         p.vx *= 1 - (p.drag || 0) * dt;
         p.vy = p.vy * (1 - (p.drag || 0) * dt) + (p.gravity || 0) * dt;
         p.x += p.vx * dt;
@@ -53,9 +54,11 @@ export class Effects {
       const cos = Math.cos(p.angle || 0) * s,
         sin = Math.sin(p.angle || 0) * s;
       c.setTransform(cos, sin, -sin, cos, (p.x + 8 * MARGIN) * unit, (p.y + 8 * MARGIN) * unit);
+      if (p.flat) c.scale(1, p.flat);
       c.globalAlpha = (p.alpha ?? 1) * Math.min(1, (1 - t) / (p.fade ?? 0.4));
       c.globalCompositeOperation = p.glow ? "lighter" : "source-over";
-      if (p.tile && p.age <= 0) c.drawImage(p.image, ...p.tile, -0.52, -0.52, 1.04, 1.04);
+      if (p.draw) p.draw(c, Math.max(0, p.age));
+      else if (p.tile && p.age <= 0) c.drawImage(p.image, ...p.tile, -0.52, -0.52, 1.04, 1.04);
       else if (p.tile) {
         // 떨어져 나온 조각은 모래 알갱이로 줄어든다.
         const grain = Math.max(0.55, 1 - p.age * 3);
@@ -168,6 +171,191 @@ function grains(image, n) {
   return list;
 }
 
+/* ---- 정해진 길로 움직이는 것들 ---- */
+
+// path가 있는 조각은 시간에 따른 자리를 스스로 정하고, draw가 있으면 그림도 직접 그린다.
+const clamp = (v) => Math.max(0, Math.min(1, v));
+const smooth = (v) => clamp(v) ** 2 * (3 - 2 * clamp(v));
+const mix = (a, b, t) => a + (b - a) * t;
+
+// 폭이 1인 비행접시
+function saucer(c, age) {
+  const fill = (color, x, y, rx, ry, from = 0, to = 7) => {
+    c.fillStyle = color;
+    c.beginPath();
+    c.ellipse(x, y, rx, ry, 0, from, to);
+    c.fill();
+  };
+  fill("#9fe8ffcc", 0, -0.07, 0.21, 0.2, Math.PI, 2 * Math.PI);
+  fill("#ffffffaa", -0.08, -0.16, 0.04, 0.05);
+  const metal = c.createLinearGradient(0, -0.14, 0, 0.14);
+  metal.addColorStop(0, "#eef3fa");
+  metal.addColorStop(0.5, "#8e9ab0");
+  metal.addColorStop(1, "#3c4558");
+  fill(metal, 0, 0, 0.5, 0.14);
+  fill("#5a657b", 0, 0.08, 0.2, 0.06);
+  for (let i = 0; i < 5; i++) {
+    const on = Math.floor(age * 9 + i) % 2;
+    fill(on ? "#8dff9f" : "#ffdf6b", -0.36 + i * 0.18, 0.02 + 0.035 * (1 - ((i - 2) / 2) ** 2), 0.028, 0.028);
+  }
+}
+// 비행접시 하나와 빛기둥. 나타나 (x, y)에 머물다 leave초에 떠난다.
+function ufo({ x, y, size, ground, reach, arrive, leave }) {
+  const side = Math.random() < 0.5 ? -1 : 1;
+  const life = leave + 0.45;
+  const path = (p, age) => {
+    const come = 1 - (1 - clamp(age / arrive)) ** 3;
+    const go = clamp((age - leave) / 0.45) ** 2;
+    p.x = x + side * (-5 * (1 - come) + 7 * go) + Math.sin(age * 5) * 0.05;
+    p.y = y - 3 * (1 - come) - 4.5 * go + Math.sin(age * 7) * 0.05;
+    p.angle = side * (0.3 * (1 - come) - 0.35 * go);
+  };
+  const beam = {
+    life, fade: 0.01, glow: true, size: 1, x, y,
+    path() {},
+    draw(c, age) {
+      const open = smooth((age - arrive) / 0.2) * (1 - smooth((age - leave + 0.15) / 0.15));
+      if (!open) return;
+      const light = c.createLinearGradient(0, 0, 0, ground - y);
+      light.addColorStop(0, "#b6ffd0cc");
+      light.addColorStop(1, "#7dffb01c");
+      c.fillStyle = light;
+      c.globalAlpha = open * (0.55 + 0.1 * Math.sin(age * 40));
+      c.beginPath();
+      c.moveTo(-size * 0.16, 0.06 * size);
+      c.lineTo(size * 0.16, 0.06 * size);
+      c.lineTo(reach, ground - y);
+      c.ellipse(0, ground - y, reach, reach * 0.22, 0, 0, Math.PI);
+      c.fill();
+    },
+  };
+  return [beam, { life, fade: 0.01, size, x, y, path, draw: saucer }];
+}
+// 비행접시로 빨려 올라가는 기물
+function lifted(image, x, y, to, delay, time) {
+  const spin = random(-2.5, 2.5),
+    sway = random(0, 7);
+  return {
+    image, x, y, life: delay + time, fade: 0.06,
+    path(p, age) {
+      const t = clamp((age - delay) / time);
+      const up = t ** 1.8;
+      p.x = mix(x, to.x, up) + Math.sin(age * 9 + sway) * 0.07 * (t > 0) * (1 - t);
+      p.y = mix(y, to.y, up);
+      p.angle = spin * t * t;
+      p.size = 1 - 0.85 * up;
+    },
+  };
+}
+
+// 여러 기물을 한꺼번에 다루는 체크메이트 효과. men은 { image, x, y, distance }이며 킹이 맨 앞이다.
+// time초 뒤에는 결과를 보여 줘도 된다.
+export const MASS = {
+  ufo(men) {
+    const ship = { x: 4, y: -0.3 };
+    const delay = ({ distance }) => 0.65 + distance * 0.1;
+    const leave = Math.max(...men.map(delay)) + 1;
+    const [beam, body] = ufo({ ...ship, size: 5, ground: 7.9, reach: 4.6, arrive: 0.55, leave });
+    return { time: leave + 0.4, list: [beam, ...men.map((m) => lifted(m.image, m.x, m.y, ship, delay(m), 0.95)), body] };
+  },
+
+  tornado(men) {
+    const [{ x: kx, y: ky }] = men;
+    const last = 3.5;
+    // 왼쪽에서 들어와 킹을 덮치고 보드를 한 바퀴 돈 뒤 오른쪽으로 나간다.
+    const center = (age) => {
+      const come = smooth(age / 0.6),
+        roam = smooth((age - 0.6) / 0.6),
+        leave = clamp((age - 2.6) / 0.9) ** 2;
+      const turn = age * 2.6;
+      return [
+        mix(mix(-3, kx, come), 4 + Math.cos(turn) * 2, roam) + leave * 8,
+        mix(mix(ky + 1, ky, come), 4.6 + Math.sin(turn) * 1.6, roam) - leave,
+      ];
+    };
+    const HEIGHT = 4.4;
+    const width = (h) => 0.22 + (h / HEIGHT) ** 1.4 * 1.5;
+    const bend = (h, age) => Math.sin(age * 4 + h * 1.1) * 0.12 * h;
+    const life = last;
+    const funnel = {
+      life, fade: 0.12, size: 1, x: -3, y: ky,
+      path: (p, age) => ([p.x, p.y] = center(age)),
+      draw(c, age) {
+        const base = c.globalAlpha;
+        for (let i = 0; i < 26; i++) {
+          const h = (i / 25) * HEIGHT,
+            w = width(h);
+          c.globalAlpha = base * 0.2;
+          c.fillStyle = i % 2 ? "#aab4c4" : "#6e7889";
+          c.beginPath();
+          c.ellipse(bend(h, age), -h, w, w * 0.3, 0, 0, 7);
+          c.fill();
+          c.globalAlpha = base * 0.55;
+          c.strokeStyle = "#e6ecf5";
+          c.lineWidth = 0.035;
+          c.beginPath();
+          const a = age * 13 + i * 1.3;
+          c.ellipse(bend(h, age), -h, w, w * 0.3, 0, a, a + 1.9);
+          c.stroke();
+        }
+      },
+    };
+    // 기둥을 돌며 오르는 것. start초에 휩쓸려 위에서 튕겨 나간다.
+    const swept = (item, x, y, start, time, scale) => {
+      const phase = random(0, 7),
+        spin = random(6, 12);
+      return {
+        ...item, x, y, life: Math.min(last, start + time), fade: 0.1,
+        path(p, age) {
+          const t = clamp((age - start) / time);
+          if (!t) return;
+          const [cx, cy] = center(age);
+          const h = t * HEIGHT,
+            a = phase + age * 9;
+          const r = width(h) + 0.25 + clamp((t - 0.75) / 0.25) ** 2 * 5;
+          const pull = smooth(t / 0.2);
+          p.x = mix(x, cx + bend(h, age) + Math.cos(a) * r, pull);
+          p.y = mix(y, cy - h + Math.sin(a) * r * 0.3, pull);
+          p.angle = spin * (age - start);
+          p.size = scale * (1 - 0.35 * t) * (1 + 0.15 * Math.sin(a) * pull);
+        },
+      };
+    };
+    const pieces = men.map((m) => swept({ image: m.image }, m.x, m.y, 0.5 + m.distance * 0.14, 1.5, 1));
+    const debris = Array.from({ length: 46 }, () => {
+      const start = random(0.2, 2.2);
+      const size = random(0.04, 0.11);
+      return { ...swept({ color: "#c9bda6" }, kx, ky, start, random(0.7, 1.3), size), delay: start, size };
+    });
+    // delay만큼 늦게 태어나는 먼지는 나이를 전체 시각으로 바꿔 준다.
+    for (const d of debris) {
+      const { path, delay } = d;
+      d.life -= delay;
+      d.path = (p, age) => path(p, age + delay);
+    }
+    return { time: last, list: [funnel, ...pieces, ...debris] };
+  },
+};
+// 위에서 (x, y) 칸으로 떨어지는 조명
+export const spotlight = (x, y) => [
+  {
+    life: 1.1, fade: 0.8, glow: true, size: 1, x, y,
+    path() {},
+    draw(c) {
+      const light = c.createLinearGradient(0, -3.4, 0, 0.4);
+      light.addColorStop(0, "#fff4cf00");
+      light.addColorStop(1, "#fff0bf70");
+      c.fillStyle = light;
+      c.beginPath();
+      c.moveTo(-0.12, -3.4);
+      c.lineTo(0.12, -3.4);
+      c.lineTo(0.48, 0.32);
+      c.ellipse(0, 0.32, 0.48, 0.16, 0, 0, Math.PI);
+      c.fill();
+    },
+  },
+];
+
 /* ---- 효과 ---- */
 
 // (x, y)는 기물 중심, (dx, dy)는 맞은 방향의 단위 벡터다.
@@ -271,6 +459,24 @@ export const EFFECTS = {
           ...at, vx: random(-0.6, 0.6), vy: random(-2.4, -0.7), drag: 0.8,
           size: random(0.05, 0.2), grow: -0.8, alpha: 0.75, life: random(0.35, 0.8), fade: 0.8,
         });
+    }
+    return list;
+  },
+
+  ufo(image, x, y) {
+    const ship = { x, y: y - 1.9 };
+    const [beam, body] = ufo({ ...ship, size: 1.7, ground: y + 0.35, reach: 0.55, arrive: 0.32, leave: 1.2 });
+    return [beam, lifted(image, x, y, ship, 0.4, 0.72), body];
+  },
+
+  // 납작해지는 기물은 보드가 그리고, 여기서는 충격만 그린다.
+  stomp(image, x, y) {
+    const list = [ring(x, y + 0.35, "#ffffff")];
+    list[0].flat = 0.35;
+    for (let i = 0; i < 22; i++) {
+      const side = i % 2 ? 1 : -1;
+      const puff = dust(x + side * 0.2, y + 0.36, 0, 0);
+      list.push({ ...puff, vx: side * random(1, 5), vy: random(-1.1, 0) });
     }
     return list;
   },

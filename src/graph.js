@@ -12,7 +12,7 @@ function make(tag, attributes, parent) {
   return node;
 }
 
-// 수순별 평가 그래프. points[i]는 i번째 반수 뒤의 { cp, text, label, error } 또는 분석 전이면 null.
+// 수순별 평가 그래프. points[i]는 i번째 반수 뒤의 { cp, text, label, mark } 또는 분석 전이면 null.
 export class Graph {
   constructor(svg, tip, onSelect) {
     Object.assign(this, { svg, tip, points: [null], base: [], index: 0 });
@@ -101,9 +101,13 @@ export class Graph {
     }
     this.cross = make("line", { y1: PAD.top, y2: HEIGHT - PAD.bottom, class: "cross", visibility: "hidden" }, svg);
     points.forEach((p, i) => {
-      if (!p?.error) return;
-      const r = p.error === "blunder" ? 6 : 4.5;
-      make("circle", { cx: this.x(i), cy: this.y(p.cp), r, class: p.error }, svg);
+      if (!p?.mark) return;
+      const [x, y] = [this.x(i), this.y(p.cp)];
+      // 잘 둔 수는 마름모, 실수는 동그라미로 찍어 색을 구별하지 못해도 알 수 있다.
+      const good = p.mark === "brilliant" || p.mark === "only";
+      const r = { brilliant: 8, only: 6.5, blunder: 6, mistake: 4.5 }[p.mark];
+      if (good) make("path", { d: `M${x} ${y - r}l${r} ${r}l${-r} ${r}l${-r} ${-r}Z`, class: "mark " + p.mark }, svg);
+      else make("circle", { cx: x, cy: y, r, class: p.mark }, svg);
     });
     const now = points[this.index];
     if (now) make("circle", { cx: this.x(this.index), cy: this.y(now.cp), r: 9, class: "now" }, svg);

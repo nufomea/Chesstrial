@@ -48,9 +48,8 @@ function element(tag, className, content) {
   return node;
 }
 
-const isError = (grade) => grade?.kind === "mistake" || grade?.kind === "blunder";
-// 흔한 최선수와 좋은 수를 뺀 모든 등급은 기보와 보드에도 배지를 붙인다.
-const isMarked = (grade) => grade && !["best", "good"].includes(grade.kind);
+// 그래프에 점으로 찍는 등급
+const PLOTTED = ["brilliant", "only", "mistake", "blunder"];
 function badge(grade) {
   const node = element("i", "badge " + grade.kind, grade.mark);
   node.ariaLabel = grade.name;
@@ -148,6 +147,13 @@ function sacrificed({ before, lan }) {
   if (!sacrifices.has(key)) sacrifices.set(key, isSacrifice(before, lan));
   return sacrifices.get(key);
 }
+// 상대의 최선의 응수가 되잡기나 손해 없는 포획이면 누구나 찾는 수로 본다.
+function obvious({ after, captured, to }, lan) {
+  const pos = new Position(after);
+  const reply = pos.legal().find((m) => uci(m) === lan);
+  const square = lan.slice(2, 4);
+  return new Chess(after).get(square) ? (captured && square === to) || pos.see(reply) >= 0 : false;
+}
 // 얕게 읽은 점수는 출렁이므로 탁월수를 가리지 않는다.
 const settled = (entry) => entry?.done || entry?.depth >= 8;
 // 같은 기준으로 등급을 매기도록 점수를 기본 엔진의 단위로 맞춘다. 메이트는 그대로 둔다.
@@ -160,15 +166,19 @@ function verdict(node) {
     now = cache.get(node.key);
   const before = was?.lines.length ? was.lines : null,
     after = now?.lines[0];
+  const lift = (lines) => lines?.map((l) => ({ ...l, cp: level(l.cp) }));
   const known = {
     ...factsOf(node),
+    replies: lift(now?.lines),
+    glance: now?.glance && lift([now.glance])[0],
+    obvious: () => obvious(move, after.moves[0]),
     book: !!lookup(book, move.after),
     sacrifice: () => sacrificed(move),
     settled: settled(was) && settled(now),
   };
   // 이론수와 강제수는 엔진을 기다리지 않고 정해진다.
   if (!known.book && !known.forced && (!before || !after)) return null;
-  return { ...judge(move.color, move.lan, before?.map((l) => ({ ...l, cp: level(l.cp) })), after && level(after.cp), known), before: before?.[0], after };
+  return { ...judge(move.color, move.lan, lift(before), after && level(after.cp), known), before: before?.[0], after };
 }
 
 // 지금까지 지나온 마지막 오프닝 이름
@@ -259,7 +269,11 @@ function showLines(result, main) {
   }
   const theory = [...(lookup(book, game.fen())?.moves || [])].sort((a, b) => b[1] - a[1]).slice(0, 4);
   $("#theory").replaceChildren();
-  if (theory.length) $("#theory").append(element("small", "", "📖 이론수"));
+  if (theory.length) {
+    const label = element("small", "", " 이론수");
+    label.prepend(badge({ kind: "book", mark: "/", name: "이론수" }));
+    $("#theory").append(label);
+  };
   for (const [lan] of theory) {
     const m = new Chess(game.fen()).move(lan);
     const button = element("button", "", m.san);
@@ -279,12 +293,17 @@ function showMove(value) {
     chip.append(badge(grade), grade.name);
     $("#heading").append(chip);
   }
-  board.mark(move?.to, isMarked(grade) && badge(grade));
+  board.mark(move?.to, grade && badge(grade));
   // 전술과 평가 변화는 해석이 되는 엔진에서만 설명한다.
   const tactics = model.explains ? tacticRows(grade) : [];
   const notes = move ? (model.explains ? data.notes.slice(0, tactics.length ? 2 : 3) : []) : ["기물을 누르고 표시된 칸을 누르면 돼요. 화살표가 최선수예요."];
-  if (grade?.why)
-    notes.unshift(grade.why === "sacrifice" ? "기물을 내주고도 좋은 수예요" : `평가를 크게 끌어올렸어요 (${text(grade.before)} → ${value})`);
+  if (grade?.why === "sacrifice") notes.unshift("기물을 내주고도 좋은 수예요");
+  if (grade?.why === "rise") notes.unshift(`평가를 크게 끌어올렸어요 (${text(grade.before)} → ${value})`);
+  if (grade?.why === "trap") {
+    const reply = new Chess(move.after).move(grade.after.moves[0]);
+    notes.unshift(`상대가 ${reply.san}를 찾지 못하면 좋아져요`);
+  }
+  if (grade?.why === "tempting") notes.unshift("얼핏 좋아 보였지만 깊이 읽으면 손해예요");
   if (grade?.bad) {
     const best = new Chess(move.before).move(grade.before.moves[0]);
     notes.unshift(`${best.san}가 더 좋았어요 (${text(grade.before)} → ${value})`);
@@ -300,7 +319,7 @@ function point(node, grade) {
     cp: entry.lines[0].cp,
     text: entry.over || text(entry.lines[0]),
     label: node.move ? numbered(node.move, true) + (grade ? " · " + grade.name : "") : "시작",
-    error: isError(grade) ? grade.kind : "",
+    mark: PLOTTED.includes(grade?.kind) ? grade.kind : "",
   };
 }
 
@@ -313,7 +332,7 @@ function showPoints() {
     const cell = cells.get(node);
     if (!cell) continue;
     cell.querySelector(".badge")?.remove();
-    if (isMarked(grade)) cell.children[0].after(badge(grade));
+    if (grade) cell.children[0].after(badge(grade));
     cell.lastChild.textContent = points.get(node)?.text || "";
   }
   const branched = !line.at(-1).main;

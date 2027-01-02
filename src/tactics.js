@@ -231,15 +231,15 @@ export function findTactics(fen, moves, { plies = 1, recapture } = {}) {
   return found;
 }
 
-// 둔 수로 내주는 기물(cp). 상대의 가장 큰 포획에서 곧바로 되찾을 몫과 이 수로 잡은 기물을 뺀다.
+// 둔 수로 내주는 기물(cp). 폰은 세지 않는다. 상대의 가장 큰 포획에서 곧바로 되찾을 몫과 이 수로 잡은 기물을 뺀다.
 function offered(pos, m) {
   const worth = (m) => VALUE[isEnPassant(m) ? P : pos.board[to(m)] & 7] + (promo(m) ? VALUE[promo(m)] - VALUE[P] : 0);
   const taken = worth(m);
   pos.make(m);
   let worst = 0;
   for (const reply of pos.legal()) {
-    const lost = worth(reply);
-    if (lost <= worst || pos.see(reply) <= 0) continue;
+    const lost = VALUE[pos.board[to(reply)] & 7];
+    if (lost <= VALUE[P] || lost <= worst || pos.see(reply) <= 0) continue;
     pos.make(reply);
     const back = Math.max(0, ...pos.legal().filter(worth).map((r) => pos.see(r)));
     pos.undo();

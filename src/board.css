@@ -202,6 +202,22 @@ button.target,
 .over .squares {
   animation: dim 0.9s forwards;
 }
+/* 승자만 비추기: 모두 어둡게 하고 비춘 칸과 기물만 밝힌다. */
+.lights .squares > *,
+.lights .pieces > img {
+  filter: brightness(0.13) saturate(0.6);
+  transition: filter 0.35s;
+}
+.lights .pieces > .lit {
+  filter: brightness(1.1) drop-shadow(0 0 1.2cqw #ffe9a8b0);
+  transition-duration: 0.08s;
+}
+.lights .squares > .lit {
+  background: radial-gradient(circle at 50% 62%, #fff1c2, color-mix(in srgb, var(--light) 70%, #ffdf90) 38%, #2a2118 74%);
+  box-shadow: none;
+  filter: none;
+  transition-duration: 0.08s;
+}
 @keyframes dim {
   to {
     filter: brightness(0.62) saturate(0.7);
