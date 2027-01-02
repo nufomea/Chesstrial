@@ -62,6 +62,33 @@ const SOUNDS = {
     for (let i = 0; i < 9; i++) tone(i % 2 ? 620 + i * 45 : 430 + i * 45, i % 2 ? 430 + i * 45 : 620 + i * 45, 0.16, 0.13, i * 0.13);
   },
   tornado: () => (hiss("bandpass", 260, 900, 3.4, 0.9), hiss("lowpass", 300, 120, 3.2, 0.7), hiss("bandpass", 900, 2200, 2.6, 0.25, 0.4)),
+  ice: () => {
+    hiss("highpass", 6000, 3200, 0.35, 0.16);
+    for (let i = 0; i < 5; i++) tone(2400 + i * 320, 2200 + i * 320, 0.12, 0.05, i * 0.06, "triangle");
+    hiss("lowpass", 1500, 260, 0.55, 0.6, 0.8);
+    for (let i = 0; i < 4; i++) tone(260 + i * 60, 520 + i * 70, 0.09, 0.12, 1.05 + i * 0.09);
+  },
+  cape: () => {
+    hiss("bandpass", 400, 1500, 0.3, 0.55);
+    hiss("bandpass", 1400, 500, 0.35, 0.5, 0.72);
+    for (let i = 0; i < 9; i++) hiss("highpass", 3800, 2600, 0.04, 0.16, 0.85 + i * 0.07);
+    for (const [i, f] of [880, 1109, 1319].entries()) tone(f, f, 0.3, 0.06, 0.8 + i * 0.07);
+  },
+  kraken: () => {
+    tone(330, 660, 0.4, 0.08, 0, "triangle");
+    tone(58, 40, 1.4, 0.7, 0.2);
+    hiss("lowpass", 260, 700, 0.9, 0.6, 0.3);
+    hiss("lowpass", 1300, 220, 0.5, 0.6, 1.1);
+  },
+  sniper: () => (hiss("bandpass", 1800, 2600, 0.06, 0.2), tone(62, 52, 0.16, 0.5, 0.9), tone(62, 52, 0.16, 0.4, 1.12)),
+  lock: () => (tone(1500, 1500, 0.06, 0.12, 0, "triangle"), tone(1900, 1900, 0.1, 0.12, 0.1, "triangle")),
+  shot: () => {
+    hiss("lowpass", 7000, 200, 0.6, 1);
+    tone(150, 32, 0.45, 0.9);
+    hiss("bandpass", 1200, 300, 1.2, 0.25, 0.08);
+    for (let i = 0; i < 6; i++) tone(1800 + Math.random() * 2600, 1500, 0.09, 0.06, 0.06 + i * 0.05, "triangle");
+  },
+  wave: () => (hiss("lowpass", 220, 1300, 1.4, 0.7), hiss("lowpass", 1500, 260, 1.6, 0.8, 1.1), hiss("highpass", 2800, 4200, 2.4, 0.12, 0.3)),
   light: () => (hiss("highpass", 3000, 1800, 0.04, 0.35), tone(1300, 500, 0.05, 0.12)),
   topple: () => (tone(210, 80, 0.1, 0.35), hiss("lowpass", 1400, 300, 0.1, 0.35)),
   mate: () => (tone(75, 32, 1.1, 0.8), hiss("lowpass", 500, 60, 0.9, 0.6)),

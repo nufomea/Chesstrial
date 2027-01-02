@@ -16,6 +16,9 @@ export const captureNames = {
   sand: "모래로 흩날리기",
   stomp: "납작하게 찍기",
   ufo: "UFO에 납치",
+  ice: "얼음물에 빠뜨리기",
+  cape: "망토 마술",
+  kraken: "크라켄 소환",
   none: "없음",
 };
 export const mateNames = {
@@ -27,6 +30,9 @@ export const mateNames = {
   spotlight: "승자만 비추기",
   ufo: "UFO에 납치",
   tornado: "토네이도에 휩쓸리기",
+  sniper: "스나이퍼 저격",
+  ice: "얼음물에 빠지기",
+  wave: "파도에 휩쓸리기",
   none: "없음",
 };
 // 한 번에 고르는 보드와 기물 조합

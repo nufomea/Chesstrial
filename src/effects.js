@@ -2,7 +2,7 @@
 // 길이 단위는 보드 한 칸, 시간 단위는 초이며 (0, 0)은 보드의 왼쪽 위다.
 const MARGIN = 0.4; // 캔버스가 보드 밖으로 나가는 비율. board.css의 .effects와 같아야 한다.
 const SPRITE = 200;
-const random = (from, to) => from + Math.random() * (to - from);
+export const random = (from, to) => from + Math.random() * (to - from);
 
 export class Effects {
   constructor(canvas) {
@@ -120,7 +120,7 @@ function cut(image, points) {
 }
 // 격자점을 흔들어 불규칙한 사각 조각으로 나눈다.
 const pieces = new Map();
-function pieceShards(image, n) {
+export function pieceShards(image, n) {
   const key = n + image.src;
   if (pieces.has(key)) return pieces.get(key);
   const point = (i, j) => [
@@ -138,6 +138,20 @@ function pieceShards(image, n) {
   if (pieces.size > 60) pieces.clear();
   pieces.set(key, visible);
   return visible;
+}
+
+// 매번 SVG를 다시 그리지 않도록 옮겨 그린 기물. tint가 있으면 그 색을 덧입힌다.
+export function sprite(image, tint) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = SPRITE;
+  const c = canvas.getContext("2d");
+  c.drawImage(image, 0, 0, SPRITE, SPRITE);
+  if (tint) {
+    c.globalCompositeOperation = "source-atop";
+    c.fillStyle = tint;
+    c.fillRect(0, 0, SPRITE, SPRITE);
+  }
+  return canvas;
 }
 
 // 기물을 작은 네모 타일로 나누고, 타일마다 원래 색에 모래색을 섞은 알갱이 색을 구한다.
@@ -174,9 +188,9 @@ function grains(image, n) {
 /* ---- 정해진 길로 움직이는 것들 ---- */
 
 // path가 있는 조각은 시간에 따른 자리를 스스로 정하고, draw가 있으면 그림도 직접 그린다.
-const clamp = (v) => Math.max(0, Math.min(1, v));
-const smooth = (v) => clamp(v) ** 2 * (3 - 2 * clamp(v));
-const mix = (a, b, t) => a + (b - a) * t;
+export const clamp = (v) => Math.max(0, Math.min(1, v));
+export const smooth = (v) => clamp(v) ** 2 * (3 - 2 * clamp(v));
+export const mix = (a, b, t) => a + (b - a) * t;
 
 // 폭이 1인 비행접시
 function saucer(c, age) {
@@ -505,4 +519,4 @@ const dust = (x, y, dx, dy) => ({
   vx: random(-2.4, 2.4) + dx, vy: random(-1.6, 0.6) + dy, drag: 3,
   size: random(0.08, 0.26), grow: 1.8, alpha: 0.4, life: random(0.35, 0.7), fade: 1,
 });
-const ring = (x, y, color) => ({ ring: true, color, glow: true, x, y, vx: 0, vy: 0, size: 0.5, grow: 3.2, alpha: 0.8, life: 0.35, fade: 1 });
+export const ring = (x, y, color) => ({ ring: true, color, glow: true, x, y, vx: 0, vy: 0, size: 0.5, grow: 3.2, alpha: 0.8, life: 0.35, fade: 1 });
