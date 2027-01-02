@@ -58,6 +58,13 @@ const SOUNDS = {
   burn: () => (hiss("lowpass", 900, 250, 0.8, 0.7), hiss("highpass", 3500, 2500, 0.5, 0.08)),
   sand: () => (hiss("bandpass", 2600, 5200, 1.1, 0.28), hiss("highpass", 5200, 3600, 0.8, 0.1, 0.15)),
   stomp: () => (tone(140, 34, 0.32, 0.9), hiss("lowpass", 900, 120, 0.22, 0.8)),
+  // 모터 소리. 움직이는 동안(초) 이어진다.
+  auto: (length = 0.8, delay = 0) => {
+    tone(88, 128, length, 0.11, delay, "sawtooth");
+    tone(176, 250, length, 0.035, delay, "square");
+    hiss("bandpass", 900, 1400, length, 0.1, delay);
+  },
+  rainbow: (length = 0.4, delay = 0) => [784, 988, 1175, 1568].forEach((f, i) => tone(f, f, 0.18, 0.05, delay + (i * length) / 4)),
   ufo: () => {
     for (let i = 0; i < 9; i++) tone(i % 2 ? 620 + i * 45 : 430 + i * 45, i % 2 ? 430 + i * 45 : 620 + i * 45, 0.16, 0.13, i * 0.13);
   },
@@ -93,6 +100,6 @@ const SOUNDS = {
   back: () => (hiss("bandpass", 700, 2400, 0.11, 0.35), tone(110, 210, 0.1, 0.22)),
   start: () => (tone(440, 440, 0.14, 0.12), tone(660, 660, 0.25, 0.12, 0.12)),
 };
-export function sound(name) {
-  if (ready()) SOUNDS[name]();
+export function sound(name, ...options) {
+  if (ready()) SOUNDS[name](...options);
 }

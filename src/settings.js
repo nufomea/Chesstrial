@@ -20,7 +20,9 @@ const pairs = {
   ice: "얼음물에 빠뜨리기",
   cards: "카드로 흩날리기",
   kraken: "크라켄 소환",
+  auto: "자동 체스판",
 };
+export const moveNames = { none: "기본", auto: "자동 체스판", rainbow: "무지개 발자국" };
 export const captureNames = { ...pairs, none: "없음" };
 export const mateNames = {
   ...pairs,
@@ -43,6 +45,7 @@ const choices = {
   board: boardNames,
   shape: shapeNames,
   material: materialNames,
+  move: moveNames,
   capture: captureNames,
   mate: mateNames,
 };
@@ -54,6 +57,7 @@ export const style = {
   board: "walnut",
   shape: "classic",
   material: "gold",
+  move: "none",
   capture: calm ? "none" : "shatter",
   mate: calm ? "none" : "topple",
   sound: true,

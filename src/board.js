@@ -2,6 +2,7 @@ import { pieceSrc } from "./pieces.js";
 import { style, onStyle } from "./settings.js";
 import { Effects, EFFECTS, MASS, spotlight } from "./effects.js";
 import { SCENES, FINALES, STAGE, ALONG, PRESS, press } from "./scenes.js";
+import { route, around, leave, pace, schedule, wheels, footprints } from "./travel.js";
 import { sound } from "./sound.js";
 
 const STRIKES = { ...EFFECTS, ...SCENES };
@@ -36,9 +37,11 @@ export class Board {
   constructor(root, { movesFrom, onMove, drag, mute } = {}) {
     Object.assign(this, { root, movesFrom, onMove, mute });
     root.classList.add("board");
-    root.innerHTML = '<div class="squares"></div><div class="pieces"></div><canvas class="effects" aria-hidden="true"></canvas>';
-    this.layer = root.children[1];
-    this.effects = new Effects(root.children[2]);
+    root.innerHTML =
+      '<div class="squares"></div><canvas class="effects floor" aria-hidden="true"></canvas><div class="pieces"></div><canvas class="effects" aria-hidden="true"></canvas>';
+    this.floor = new Effects(root.children[1]); // 기물 아래 바닥에 남는 자국
+    this.layer = root.children[2];
+    this.effects = new Effects(root.children[3]);
     this.men = new Map(); // 칸 → { node, color, type }
     this.pending = []; // 아직 실행하지 않은 충돌 순간
     this.round = 0; // 새로 그릴 때마다 늘어나 지난 연출을 무효로 만든다.
@@ -87,6 +90,7 @@ export class Board {
     this.round++;
     this.pending = [];
     this.effects.clear();
+    this.floor.clear();
     this.layer.replaceChildren();
     this.men.clear();
     this.note = null;
@@ -128,7 +132,7 @@ export class Board {
   }
 
   // 수를 연출과 함께 둔다. chess는 이미 수를 둔 뒤의 상태다. 충돌이 끝나면 이행된다.
-  async play(chess, move, { effect = style.capture, from } = {}) {
+  async play(chess, move, { effect = style.capture, walk = style.move, from } = {}) {
     for (const finish of this.pending.splice(0)) finish();
     this.select(null);
     this.mark();
@@ -144,21 +148,38 @@ export class Board {
     // 연출이 먼저 나오고 잡는 기물은 그 뒤에 들어가는 효과
     const stage = victim && STAGE[effect] * 1000;
     const early = stage || (victim && ALONG.includes(effect)); // 도착하기 전에 연출을 시작한다.
-    let entry;
-    if (early) {
+    const driven = victim && effect === "auto"; // 잡힌 기물이 비켜 나가는 동안 잡는 기물이 들어온다.
+    if (driven) walk = "auto";
+    const path = walk === "none" ? [this.spot(move.from), this.spot(move.to)] : route(this.spot(move.from), this.spot(move.to));
+    let entry,
+      arrival = LEAP * SLAM;
+    if (driven) this.depart(victim.node, this.spot(victimAt), this.toward(move));
+    else if (early) {
       victim.node.remove();
       this.strike(victim, victimAt, move, effect);
       if (!this.mute) sound(effect);
-      if (stage) entry = this.enter(mover.node, move.to, from, stage);
-      else this.slide(mover.node, move.to, from, from ? SLIDE : GLIDE);
-    } else if (stomp) this.leap(mover.node, victimAt, move.to, from);
-    else this.slide(mover.node, move.to, from);
+    }
+    if (stomp) this.leap(mover.node, victimAt, move.to, from);
+    else if (from && !stage && !driven) {
+      // 끌어다 놓은 기물은 이미 그 칸에 있으므로 바로 부딪힌다.
+      this.slide(mover.node, move.to, from);
+      if (walk === "rainbow") this.floor.add(footprints(schedule(path, 0, 300), 300));
+      arrival = 40;
+    } else {
+      const time = Math.max(pace[walk](path), driven ? 700 : early && !stage ? GLIDE : 0);
+      const wait = stage || (from ? 170 : 0);
+      entry = this.travel(mover.node, move.to, path, { walk, wait, time, from });
+      arrival = wait + time - 30;
+      if (!this.mute && walk !== "none") sound(walk, time / 1000, wait / 1000);
+    }
     if (move.isKingsideCastle() || move.isQueensideCastle()) {
       const [a, b] = move.isKingsideCastle() ? "hf" : "ad";
       const rook = men.get(a + move.from[1]);
       men.delete(a + move.from[1]);
       men.set(b + move.from[1], rook);
-      this.slide(rook.node, b + move.from[1]);
+      const [start, end] = [this.spot(a + move.from[1]), this.spot(b + move.from[1])];
+      const way = walk === "none" ? [start, end] : around(start, end);
+      this.travel(rook.node, b + move.from[1], way, { walk, time: pace[walk](way) });
     }
     this.highlight(chess, move);
     const round = this.round;
@@ -168,48 +189,60 @@ export class Board {
         if (move.promotion) mover.node.src = this.source(mover);
         // 연출 도중에 다음 수를 두면 바로 들어간다.
         entry?.finish();
-        if (victim && !early) {
+        if (victim && !early && !driven) {
           if (stomp) this.flatten(victim.node);
           else victim.node.remove();
           this.strike(victim, victimAt, move, effect);
           if (effect !== "none") this.shake(WORTH[victim.type] * (stomp ? 1.5 : 1));
         }
-        if (!this.mute) sound(victim && !early ? effect : "move");
+        if (!this.mute) sound(victim && !early && !driven ? effect : "move");
         resolve();
       };
       this.pending.push(hit);
-      // 끌어다 놓은 기물은 이미 그 칸에 있으므로 바로 부딪힌다.
       setTimeout(() => {
         const i = this.pending.indexOf(hit);
         if (i >= 0) this.pending.splice(i, 1)[0]();
-      }, stage ? stage + SLIDE - 30 : stomp ? LEAP * SLAM : from ? 40 : early ? GLIDE - 30 : SLIDE - 30);
+      }, arrival);
     });
     return this.round === round;
   }
   // from은 끌어다 놓은 자리의 변환값이다.
-  slide(node, square, from = node.style.transform, duration = SLIDE) {
+  slide(node, square, from = node.style.transform) {
     this.put(node, square);
     this.layer.append(node);
     node.animate([{ transform: from }, { transform: node.style.transform }], {
-      duration,
+      duration: SLIDE,
       easing: "cubic-bezier(.5,0,.3,1)",
     });
   }
-  // 제자리에서 wait(ms) 동안 기다렸다가 들어간다. 끌어다 놓았으면 먼저 제자리로 돌아온다.
-  enter(node, square, from, wait) {
-    const home = node.style.transform;
+  // path를 따라 square로 간다. wait(ms) 동안 기다리며, 끌어다 놓았으면(from) 그 사이 제자리로 돌아온다.
+  travel(node, square, path, { walk, wait = 0, time, from }) {
     this.put(node, square);
     this.layer.append(node);
-    const duration = wait + SLIDE;
-    return node.animate(
-      [
-        { transform: from ?? home, easing: "ease-out" },
-        { transform: home, offset: 150 / duration },
-        { transform: home, offset: wait / duration, easing: "cubic-bezier(.5,0,.3,1)" },
-        { transform: node.style.transform },
-      ],
-      { duration },
-    );
+    return this.follow(node, schedule(path, wait, time), wait + time, walk, from);
+  }
+  follow(node, frames, duration, walk, from, fading = false) {
+    const keys = frames.map(({ x, y, offset }) => ({
+      transform: `translate(${x * 100}%, ${y * 100}%)`, offset, opacity: fading ? Math.min(1, (1 - offset) * 6) : 1,
+    }));
+    if (from) keys.splice(0, 1, { transform: from, offset: 0 }, { ...keys[0], offset: 150 / duration });
+    const animation = node.animate(keys, { duration });
+    if (walk === "auto") this.effects.add([wheels(animation, frames)]);
+    if (walk === "rainbow") this.floor.add(footprints(frames, duration));
+    return animation;
+  }
+  // 바퀴로 굴러 보드를 떠난다.
+  depart(node, spot, toward) {
+    const path = leave(spot, toward);
+    const time = pace.auto(path);
+    return this.follow(node, schedule(path, 0, time), time, "auto", undefined, true).finished.then(() => node.remove(), () => {});
+  }
+  // 수가 움직이는 방향의 단위 벡터
+  toward(move) {
+    const [x1, y1] = this.spot(move.from),
+      [x2, y2] = this.spot(move.to);
+    const length = Math.hypot(x2 - x1, y2 - y1) || 1;
+    return [(x2 - x1) / length, (y2 - y1) / length];
   }
   // victim의 칸 위로 뛰어올라 내리찍고 square에 선다. 둘이 다른 것은 앙파상뿐이다.
   leap(node, victimAt, square, from = node.style.transform) {
@@ -256,11 +289,8 @@ export class Board {
     }
   }
   strike(man, square, move, effect) {
-    const [x1, y1] = this.spot(move.from),
-      [x2, y2] = this.spot(move.to);
-    const length = Math.hypot(x2 - x1, y2 - y1) || 1;
     const [x, y] = this.spot(square);
-    this.effects.add(STRIKES[effect](man.node, x + 0.5, y + 0.5, (x2 - x1) / length, (y2 - y1) / length));
+    this.effects.add(STRIKES[effect](man.node, x + 0.5, y + 0.5, ...this.toward(move)));
   }
   shake(power) {
     const step = (x, y) => ({ transform: `translate(${x * power}px, ${y * power}px)` });
@@ -309,7 +339,7 @@ export class Board {
     // 긴 소리가 겹쳐 커지지 않도록 비슷한 때에 시작하는 것은 한 번만 낸다.
     let heard = 0;
     const play = (name) => {
-      if (this.mute || (STAGE[name] && performance.now() - heard < 300)) return;
+      if (this.mute || ((STAGE[name] || name === "auto") && performance.now() - heard < 300)) return;
       heard = performance.now();
       sound(name);
     };
@@ -342,6 +372,10 @@ export class Board {
         return;
       }
       this.men.delete(square);
+      if (effect === "auto") {
+        play("auto");
+        return this.depart(man.node, [x, y]);
+      }
       if (effect === "stomp") {
         // 메이트한 기물의 분신이 떨어져 찍는다.
         this.effects.add(press(stamp ?? man.node, x + 0.5, y + 0.5));

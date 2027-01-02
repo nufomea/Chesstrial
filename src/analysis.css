@@ -206,6 +206,10 @@ i.black {
 .badge.blunder {
   background: var(--blunder);
 }
+.badge.mate {
+  background: #000;
+  box-shadow: 0 0 0 1px #ffffff8c;
+}
 .badge.book {
   background: #f3e3c3;
   color: #5c4317;
@@ -237,6 +241,9 @@ i.black {
 .chip.slip,
 .chip.mistake {
   background: #4a3710;
+}
+.chip.mate {
+  background: #000;
 }
 .chip.book {
   background: #40372a;

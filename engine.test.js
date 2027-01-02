@@ -194,6 +194,12 @@ test("유일수는 강제수와 교환이 아니면서 차선수가 크게 나�
   assert.equal(grade("w", "a", lines(50, -200), 50, { exchange: true }), "최선수");
   assert.equal(grade("w", "a", lines(50, -200), 50, { forced: true }), "강제수");
 });
+test("체크메이트한 수는 다른 기준보다 먼저 체크메이트로 표시한다", () => {
+  const first = [{ cp: 10000, mate: 1, moves: ["a"] }];
+  for (const other of [{}, { forced: true }, { book: true }, { settled: true, sacrifice: () => true }])
+    assert.equal(grade("w", "a", first, 10000, { mate: true, ...other }), "체크메이트");
+  assert.equal(grade("b", "x", undefined, undefined, { mate: true }), "체크메이트");
+});
 test("이론에 있는 수는 손해와 상관없이 이론수다", () => {
   assert.equal(grade("w", "x", lines(50), -400, { book: true }), "이론수");
   assert.equal(grade("w", "x", undefined, undefined, { book: true, forced: true }), "이론수");

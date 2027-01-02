@@ -196,6 +196,9 @@ button.target,
   height: 180%;
   pointer-events: none;
 }
+.floor {
+  z-index: auto;
+}
 .squares > * {
   transition: background-color 0.4s;
 }
