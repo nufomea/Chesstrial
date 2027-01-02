@@ -2,7 +2,7 @@
 import { chibiSvg } from "./chibi.js";
 
 const BASE = "M27 77H73Q79 78 79 84V87Q79 91 75 91H25Q21 91 21 87V84Q21 78 27 77Z";
-const SHAPES = {
+export const SHAPES = {
   classic: {
     name: "클래식",
     p: {
@@ -85,10 +85,16 @@ const MATERIALS = {
 };
 export const shapeNames = { ...Object.fromEntries(Object.entries(SHAPES).map(([k, v]) => [k, v.name])), chibi: "캐릭터" };
 export const materialNames = Object.fromEntries(Object.entries(MATERIALS).map(([k, v]) => [k, v.name]));
+// 실제 물질처럼 그려 둔 특수 재질. 그림은 tools/matter.mjs로 구우며 클래식 모양에만 있다.
+export const specialNames = { snow: "눈", ice: "얼음", sea: "바다", glass: "유리" };
+// 모양에 없는 재질이면 골드로 바꾼다.
+export const fitMaterial = (shape, material) => (shape !== "classic" && Object.hasOwn(specialNames, material) ? "gold" : material);
 
 const cache = new Map();
-// 기물 하나의 SVG 데이터 주소
-export function pieceSrc(shape, material, color, type) {
+// 기물 하나의 그림 주소
+export function pieceSrc(shape, chosen, color, type) {
+  const material = fitMaterial(shape, chosen);
+  if (Object.hasOwn(specialNames, material)) return new URL(`./matter/${material}-${color}${type}.webp`, import.meta.url).href;
   const key = [shape, material, color, type].join();
   if (cache.has(key)) return cache.get(key);
   const m = MATERIALS[material][color];

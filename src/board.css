@@ -47,6 +47,42 @@
   --mark: #ffbe4d;
   --glow: #14405a;
 }
+/* 특수 보드는 tools/matter.mjs로 구운 그림 한 장이 칸 전체를 덮는다. --light와 --dark는 칸 이름의 색으로 쓴다. */
+[data-board="snow"] {
+  --light: #ffffff;
+  --dark: #5f7ea6;
+  --rim: linear-gradient(135deg, #ffffff, #b4c8e0);
+  --surface: url("./matter/snow-board.webp");
+  --border: url("./matter/snow-rim.webp");
+  --mark: #3d9bff;
+  --glow: #2c4562;
+}
+[data-board="ice"] {
+  --light: #e4f8ff;
+  --dark: #175a80;
+  --rim: linear-gradient(135deg, #d9f6ff, #1d5f86 45%, #9fdcf2);
+  --surface: url("./matter/ice-board.webp");
+  --border: url("./matter/ice-rim.webp");
+  --mark: #e79bff;
+  --glow: #0c3d59;
+}
+[data-board="sea"] {
+  --light: #d8fff6;
+  --dark: #06506b;
+  --rim: linear-gradient(135deg, #f3e0b4, #b98f52 50%, #e9d09a);
+  --surface: url("./matter/sea-board.webp");
+  --border: url("./matter/sea-rim.webp");
+  --mark: #ffe96b;
+  --glow: #07425c;
+}
+[data-board="glass"] {
+  --light: #ffffff;
+  --dark: #17324a;
+  --rim: linear-gradient(135deg, #ffffff5c, #bdf5ea24 30% 70%, #ffffff47);
+  --surface: url("./matter/glass-board.webp");
+  --mark: #ffe14d;
+  --glow: #33305c;
+}
 .light {
   background: var(--grain), var(--light);
 }
@@ -127,6 +163,97 @@ button.target,
 }
 .squares .dark {
   color: var(--light);
+}
+/* 특수 보드 */
+.squares {
+  position: relative;
+  background: var(--surface, none) 0 0 / 100% 100%;
+}
+.sample {
+  background: var(--surface, none) 0 0 / 400% auto;
+}
+:is([data-board="snow"], [data-board="ice"], [data-board="sea"], [data-board="glass"]) :is(.light, .dark) {
+  background: none;
+}
+/* 눈 더미, 얼음 조각, 모래톱이 테두리 밖까지 덮는다. */
+:is([data-board="snow"], [data-board="ice"], [data-board="sea"]) :is(.stage, .frame) {
+  position: relative;
+  isolation: isolate;
+  background: none;
+  box-shadow: none;
+}
+:is([data-board="snow"], [data-board="ice"], [data-board="sea"]) :is(.stage, .frame):before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -7px;
+  background: var(--border) 0 0 / 100% 100%;
+  filter: drop-shadow(0 14px 18px #0009);
+  pointer-events: none;
+}
+/* 수면에 어른거리는 빛. 두 겹이 엇갈려 흐른다. */
+[data-board="sea"] .squares:before,
+[data-board="sea"] .squares:after {
+  content: "";
+  position: absolute;
+  inset: -50% -50% 0 0;
+  background: url("./matter/sea-caustic.webp") 0 0 / 33.3333%;
+  opacity: 0.34;
+  pointer-events: none;
+  animation: drift 16s linear infinite;
+}
+[data-board="sea"] .squares:after {
+  opacity: 0.24;
+  animation: drift 23s linear infinite reverse;
+}
+@keyframes drift {
+  to {
+    transform: translate(-33.3333%, 33.3333%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-board="sea"] .squares:before,
+  [data-board="sea"] .squares:after {
+    animation: none;
+  }
+}
+/* 유리 보드 뒤로 비치는 빛 */
+html[data-board="glass"] {
+  background:
+    radial-gradient(34vmax 30vmax at 22% 34%, #3f8cff8c, #0000 70%),
+    radial-gradient(30vmax 34vmax at 62% 62%, #c04dff7a, #0000 70%),
+    radial-gradient(26vmax 24vmax at 40% 88%, #17d1b57a, #0000 70%),
+    radial-gradient(24vmax 22vmax at 86% 20%, #ff9a5c61, #0000 70%),
+    var(--bg);
+  background-attachment: fixed;
+}
+[data-board="glass"] :is(.stage, .frame) {
+  box-shadow:
+    0 24px 60px #0008,
+    inset 0 0 0 1px #ffffffa6,
+    inset 2px 2px 3px #fff9,
+    inset -3px -3px 4px #0b4f4a80;
+}
+.sample[data-board="glass"] {
+  background:
+    var(--surface) 0 0 / 400% auto,
+    linear-gradient(120deg, #3f8cff, #c04dff 55%, #17d1b5);
+}
+/* 눈 보드에서 기물이 떠난 자리 */
+.ground {
+  position: absolute;
+  inset: 0;
+  display: none;
+  pointer-events: none;
+}
+[data-board="snow"] .ground {
+  display: block;
+}
+.ground > * {
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+  background: url("./matter/snow-dent.webp") 0 0 / 100% 100%;
 }
 .recent {
   box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--mark) 42%, #0000);
