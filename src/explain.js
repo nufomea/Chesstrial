@@ -18,6 +18,8 @@ const MATE_CP = 1500; // 메이트는 최소한 이 정도 평가치로 본다.
 // 뚜렷한 차이: 승률이나 평가치 중 하나라도 이만큼 벌어졌을 때.
 // 이미 기운 국면에서는 승률이 거의 움직이지 않고 평가치는 크게 출렁이므로, 평가치 기준은 점수 크기(share)에 맞춰 커진다.
 const CLEAR = { chance: 10, cp: 300, share: 0.4 };
+// 이보다 짧은 메이트를 놓치면 큰 실수, 이만큼 길면 보기 매우 힘들다고 보아 실수로 본다.
+const LONG_MATE = 10;
 // 희생이 최선수에 가깝다고 볼 차이. 부정확한 수의 기준과 같다.
 const CLOSE = { chance: 5, cp: 150 };
 // 아쉬운 수가 한눈에 두기 전보다 좋아 보였어야 하는 승률(%p)
@@ -27,9 +29,10 @@ const HOPE = 5;
 // book: 이론에 있는 수, forced: 합법수가 하나뿐, exchange: 기물 교환 중의 당연한 포획
 // sacrifice: 기물을 내주는 수인지 알려 주는 함수, settled: 두 점수를 충분히 깊게 읽었는지
 // found, instant: 3수나 1수만 읽어도 이 수가 가장 먼저 보이는지, replies: 둔 뒤 국면의 상위 수순, glance: 둔 뒤 국면을 한눈에 본 수순, obvious: 최선의 응수가 당연한 포획인지 알려 주는 함수
+// sight: 두기 전 국면을 한눈에 본 수순, chasing: 바로 앞 차례에도 이미 메이트 수순이 있었는지
 export function judge(
   color, lan, lines, after,
-  { book, forced, exchange, sacrifice, settled, found, instant, replies = [], glance, obvious } = {},
+  { book, forced, exchange, sacrifice, settled, found, instant, replies = [], glance, obvious, sight, chasing } = {},
 ) {
   if (book) return { name: "이론수", kind: "book", mark: "/" };
   if (forced) return { name: "강제수", kind: "forced", mark: ">" };
@@ -45,13 +48,21 @@ export function judge(
       cpDrop(high * sign, low * sign) >= Math.max(CLEAR.cp, size * CLEAR.share);
   };
   const best = first.moves[0] === lan;
+  const mates = (cp) => cp * sign >= 10000;
+  if (settled && !best && mates(first.cp) && !mates(after)) {
+    const { name, kind, mark } = ERRORS[Math.abs(first.mate) >= LONG_MATE ? 1 : 0];
+    return { name, kind, mark, bad: true, why: "missed" };
+  }
   if (settled) {
+    // 3수만 읽어서는 메이트도 이 수도 보이지 않았다. 이어지는 수순마다 되풀이하지 않고 처음 찾은 수에만 준다.
+    const mating = !exchange && !found && !chasing && mates(after) && sight && !mates(sight.cp);
     const rose = !exchange && !found && clear(after, first.cp);
     // 한눈에 보이는 희생은 차선수보다 뚜렷하게 나을 때만 인정한다. 어차피 메이트당하는 수는 희생이어도 좋은 수가 아니다.
     const hard = !found || (best && second && clear(first.cp, second.cp));
     const near = hard && fell < CLOSE.chance && (best || dropped < CLOSE.cp) && after * sign > -10000;
     const given = near && sacrifice?.();
-    if (rose || given) return { name: "탁월수", kind: "brilliant", mark: "!!", why: given ? "sacrifice" : "rise" };
+    if (mating || rose || given)
+      return { name: "탁월수", kind: "brilliant", mark: "!!", why: given ? "sacrifice" : mating ? "mate" : "rise" };
   }
   // 1수만 읽어도 보이고 더 읽어도 그대로인 수는 쉬운 수다.
   if (best && second && !exchange && !(found && instant) && clear(first.cp, second.cp)) return { name: "유일수", kind: "only", mark: "!" };
