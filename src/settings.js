@@ -1,4 +1,4 @@
-import { shapeNames, materialNames } from "./pieces.js";
+import { shapeNames, materialNames, specialNames, fitMaterial } from "./pieces.js";
 
 export const boardNames = {
   walnut: "월넛",
@@ -7,11 +7,9 @@ export const boardNames = {
   neon: "네온",
   emerald: "에메랄드",
   frost: "프로스트",
-  snow: "눈",
-  ice: "얼음",
-  sea: "바다",
-  glass: "유리",
 };
+// 눈이 쌓이고 물이 흐르는 특수 보드
+export const specialBoards = { snow: "눈", ice: "얼음", sea: "바다", glass: "유리" };
 // 잡을 때와 체크메이트에 이름이 같은 짝이 있는 효과
 const pairs = {
   shatter: "산산조각",
@@ -50,9 +48,9 @@ export const presets = {
   glass: { name: "유리", board: "glass", shape: "classic", material: "glass" },
 };
 const choices = {
-  board: boardNames,
+  board: { ...boardNames, ...specialBoards },
   shape: shapeNames,
-  material: materialNames,
+  material: { ...materialNames, ...specialNames },
   move: moveNames,
   capture: captureNames,
   mate: mateNames,
@@ -75,6 +73,7 @@ try {
   const renamed = { blast: "fly", cape: "cards" }; // 예전 이름
   for (const key of ["capture", "mate"]) saved[key] = renamed[saved[key]] ?? saved[key];
   for (const key in choices) if (Object.hasOwn(choices[key], saved[key])) style[key] = saved[key];
+  style.material = fitMaterial(style.shape, style.material);
   if (typeof saved.sound === "boolean") style.sound = saved.sound;
 } catch {
   // 저장소를 못 쓰는 브라우저에서는 기본값으로 시작한다.
@@ -84,6 +83,7 @@ const listeners = new Set();
 export const onStyle = (listener) => listeners.add(listener);
 export function setStyle(values) {
   Object.assign(style, values);
+  style.material = fitMaterial(style.shape, style.material);
   try {
     localStorage.setItem(KEY, JSON.stringify(style));
   } catch {

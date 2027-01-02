@@ -1,5 +1,5 @@
-import { boardNames, moveNames, captureNames, mateNames, presets, style, setStyle, onStyle, calm } from "./settings.js";
-import { shapeNames, materialNames, pieceSrc } from "./pieces.js";
+import { boardNames, specialBoards, moveNames, captureNames, mateNames, presets, style, setStyle, onStyle, calm } from "./settings.js";
+import { shapeNames, materialNames, specialNames, pieceSrc } from "./pieces.js";
 import { Demo } from "./demo.js";
 
 // 보드, 기물, 효과를 고르는 설정 창
@@ -9,8 +9,10 @@ let demo;
 const groups = [
   { title: "스타일 세트", names: Object.fromEntries(Object.entries(presets).map(([k, p]) => [k, p.name])), preset: true },
   { title: "보드", key: "board", names: boardNames },
+  { title: "특수 보드", key: "board", names: specialBoards },
   { title: "기물 모양", key: "shape", names: shapeNames },
   { title: "기물 재질", key: "material", names: materialNames },
+  { title: "특수 재질", key: "material", names: specialNames, shape: "classic" },
   { title: "이동 효과", key: "move", names: moveNames, preview: "move", note: "기물을 끌어다 놓으면 이동 효과가 나오지 않아요. 기물을 누른 다음 갈 칸을 눌러 보세요." },
   { title: "잡을 때 효과", key: "capture", names: captureNames, preview: "capture" },
   { title: "체크메이트 효과", key: "mate", names: mateNames, preview: "mate" },
@@ -59,6 +61,7 @@ for (const group of groups) {
     note.textContent = group.note;
     box.append(note);
   }
+  group.box = box;
   dialog.querySelector(".options").append(box);
 }
 const toggle = dialog.querySelector("#sound");
@@ -66,6 +69,8 @@ toggle.onchange = () => setStyle({ sound: toggle.checked });
 dialog.querySelector("#calm").hidden = !calm;
 
 function refresh() {
+  // 모양마다 고를 수 있는 재질이 다르다.
+  for (const { box, shape } of groups) box.hidden = !!shape && shape !== style.shape;
   for (const { group, value, button } of choices) {
     button.replaceChildren(...sample(group, value), group.names[value]);
     button.ariaPressed = chosen(group, value);
