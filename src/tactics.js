@@ -231,19 +231,31 @@ export function findTactics(fen, moves, { plies = 1, recapture } = {}) {
   return found;
 }
 
-// 둔 수로 내주는 기물(cp). 폰은 세지 않는다. 상대의 가장 큰 포획에서 곧바로 되찾을 몫과 이 수로 잡은 기물을 뺀다.
+// 둘 차례인 쪽이 포획만 이어 가서 얻는 기물(cp). 손해면 멈춘다.
+const taking = (pos, m) => VALUE[isEnPassant(m) ? P : pos.board[to(m)] & 7] + (promo(m) ? VALUE[promo(m)] - VALUE[P] : 0);
+function harvest(pos, depth, least = 0) {
+  let most = least;
+  if (!depth) return most;
+  const captures = pos.moves(true).map((m) => [taking(pos, m), m]).sort((a, b) => b[0] - a[0]);
+  for (const [value, m] of captures) {
+    if (value <= most) break;
+    if (!pos.make(m)) continue;
+    most = Math.max(most, value - harvest(pos, depth - 1));
+    pos.undo();
+  }
+  return most;
+}
+// 둔 수로 내주는 기물(cp). 폰은 세지 않는다. 상대의 가장 큰 포획에서 이어지는 교환으로 되찾을 몫과 이 수로 잡은 기물을 뺀다.
 function offered(pos, m) {
-  const worth = (m) => VALUE[isEnPassant(m) ? P : pos.board[to(m)] & 7] + (promo(m) ? VALUE[promo(m)] - VALUE[P] : 0);
-  const taken = worth(m);
+  const taken = taking(pos, m);
   pos.make(m);
   let worst = 0;
   for (const reply of pos.legal()) {
     const lost = VALUE[pos.board[to(reply)] & 7];
-    if (lost <= VALUE[P] || lost <= worst || pos.see(reply) <= 0) continue;
+    if (lost <= VALUE[P] || lost <= worst) continue;
     pos.make(reply);
-    const back = Math.max(0, ...pos.legal().filter(worth).map((r) => pos.see(r)));
+    worst = Math.max(worst, lost - harvest(pos, 6));
     pos.undo();
-    worst = Math.max(worst, lost - back);
   }
   pos.undo();
   return worst - taken;

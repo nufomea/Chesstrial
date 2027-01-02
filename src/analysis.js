@@ -159,6 +159,8 @@ const settled = (entry) => entry?.done || entry?.depth >= 8;
 // 같은 기준으로 등급을 매기도록 점수를 기본 엔진의 단위로 맞춘다. 메이트는 그대로 둔다.
 const level = (cp) => (Math.abs(cp) >= 10000 ? cp : cp * model.scale);
 
+const mating = (entry, color) => (entry?.lines[0]?.cp ?? 0) * (color === "w" ? 1 : -1) >= 10000;
+
 function verdict(node) {
   const { move, parent } = node;
   if (!move) return null;
@@ -169,6 +171,10 @@ function verdict(node) {
   const lift = (lines) => lines?.map((l) => ({ ...l, cp: level(l.cp) }));
   const known = {
     ...factsOf(node),
+    sight: was?.glance && lift([was.glance])[0],
+    chasing: mating(parent.parent && cache.get(parent.parent.key), move.color),
+    found: was?.glance?.moves[0] === move.lan,
+    instant: was?.glance?.instant === move.lan,
     replies: lift(now?.lines),
     glance: now?.glance && lift([now.glance])[0],
     obvious: () => obvious(move, after.moves[0]),
@@ -298,6 +304,8 @@ function showMove(value) {
   const tactics = model.explains ? tacticRows(grade) : [];
   const notes = move ? (model.explains ? data.notes.slice(0, tactics.length ? 2 : 3) : []) : ["기물을 누르고 표시된 칸을 누르면 돼요. 화살표가 최선수예요."];
   if (grade?.why === "sacrifice") notes.unshift("기물을 내주고도 좋은 수예요");
+  if (grade?.why === "mate") notes.unshift("찾기 어려운 메이트 수순을 찾았어요");
+  if (grade?.why === "missed") notes.unshift(`${Math.abs(grade.before.mate)}수 메이트를 놓쳤어요`);
   if (grade?.why === "rise") notes.unshift(`평가를 크게 끌어올렸어요 (${text(grade.before)} → ${value})`);
   if (grade?.why === "trap") {
     const reply = new Chess(move.after).move(grade.after.moves[0]);
