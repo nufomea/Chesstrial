@@ -2,7 +2,9 @@
 import { clamp, smooth, mix, random, ring, pieceShards, sprite } from "./effects.js";
 
 // 잡는 기물이 이만큼(초) 기다렸다가 들어간다.
-export const STAGE = { ice: 1.3, cards: 0.45, kraken: 1.45 };
+export const STAGE = { ufo: 1.1, ice: 1.3, kraken: 1.45 };
+// 잡는 기물이 떠날 때부터 함께 나오는 효과
+export const ALONG = ["burn", "sand", "cards"];
 
 const BASE = 0.36; // 기물 밑동의 높이. 물과 마법진은 여기에 눕는다.
 const span = (age, from, to) => smooth((age - from) / (to - from));

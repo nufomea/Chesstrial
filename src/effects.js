@@ -505,7 +505,7 @@ export const EFFECTS = {
       x: x + g.dx,
       y: y + g.dy,
       hold: true,
-      delay: (0.5 + g.dx * side) * 0.45 + (0.5 + g.dy) * 0.35 + random(0, 0.14),
+      delay: (0.5 + g.dx * side) * 0.27 + (0.5 + g.dy) * 0.2 + random(0, 0.1),
       vx: side * random(0.2, 0.9),
       vy: random(-0.9, 0.1),
       wind: side * random(1.5, 5),

@@ -1,12 +1,13 @@
 import { pieceSrc } from "./pieces.js";
 import { style, onStyle } from "./settings.js";
 import { Effects, EFFECTS, MASS, spotlight } from "./effects.js";
-import { SCENES, FINALES, STAGE, PRESS, press } from "./scenes.js";
+import { SCENES, FINALES, STAGE, ALONG, PRESS, press } from "./scenes.js";
 import { sound } from "./sound.js";
 
 const STRIKES = { ...EFFECTS, ...SCENES };
 const ENDINGS = { ...MASS, ...FINALES };
 const SLIDE = 190; // 기물이 미끄러지는 시간(ms)
+const GLIDE = 500; // 효과와 함께 움직일 때 미끄러지는 시간
 const LEAP = 1000; // 뛰어올라 찍어 누르고 내려설 때까지의 시간(ms)
 const SLAM = 0.34; // 그 가운데 부딪히는 순간
 // 체크메이트에서 기물 하나의 연출이 끝나기를 기다리는 시간(ms)
@@ -142,12 +143,14 @@ export class Board {
     const stomp = victim && effect === "stomp";
     // 연출이 먼저 나오고 잡는 기물은 그 뒤에 들어가는 효과
     const stage = victim && STAGE[effect] * 1000;
+    const early = stage || (victim && ALONG.includes(effect)); // 도착하기 전에 연출을 시작한다.
     let entry;
-    if (stage) {
+    if (early) {
       victim.node.remove();
       this.strike(victim, victimAt, move, effect);
       if (!this.mute) sound(effect);
-      entry = this.enter(mover.node, move.to, from, stage);
+      if (stage) entry = this.enter(mover.node, move.to, from, stage);
+      else this.slide(mover.node, move.to, from, from ? SLIDE : GLIDE);
     } else if (stomp) this.leap(mover.node, victimAt, move.to, from);
     else this.slide(mover.node, move.to, from);
     if (move.isKingsideCastle() || move.isQueensideCastle()) {
@@ -165,13 +168,13 @@ export class Board {
         if (move.promotion) mover.node.src = this.source(mover);
         // 연출 도중에 다음 수를 두면 바로 들어간다.
         entry?.finish();
-        if (victim && !stage) {
+        if (victim && !early) {
           if (stomp) this.flatten(victim.node);
           else victim.node.remove();
           this.strike(victim, victimAt, move, effect);
-          if (effect !== "none" && effect !== "ufo") this.shake(WORTH[victim.type] * (stomp ? 1.5 : 1));
+          if (effect !== "none") this.shake(WORTH[victim.type] * (stomp ? 1.5 : 1));
         }
-        if (!this.mute) sound(victim && !stage ? effect : "move");
+        if (!this.mute) sound(victim && !early ? effect : "move");
         resolve();
       };
       this.pending.push(hit);
@@ -179,16 +182,16 @@ export class Board {
       setTimeout(() => {
         const i = this.pending.indexOf(hit);
         if (i >= 0) this.pending.splice(i, 1)[0]();
-      }, stage ? stage + SLIDE - 30 : stomp ? LEAP * SLAM : from ? 40 : SLIDE - 30);
+      }, stage ? stage + SLIDE - 30 : stomp ? LEAP * SLAM : from ? 40 : early ? GLIDE - 30 : SLIDE - 30);
     });
     return this.round === round;
   }
   // from은 끌어다 놓은 자리의 변환값이다.
-  slide(node, square, from = node.style.transform) {
+  slide(node, square, from = node.style.transform, duration = SLIDE) {
     this.put(node, square);
     this.layer.append(node);
     node.animate([{ transform: from }, { transform: node.style.transform }], {
-      duration: SLIDE,
+      duration,
       easing: "cubic-bezier(.5,0,.3,1)",
     });
   }
