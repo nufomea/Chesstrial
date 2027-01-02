@@ -260,11 +260,29 @@ function offered(pos, m) {
   pos.undo();
   return worst - taken;
 }
+// 기물을 limit보다 덜 내주고 넘어갈 수 있는 수인지. 체크는 잃을 기물을 한 수 미룰 뿐일 때가 많으므로,
+// 상대가 어떻게 막아도 그다음에 덜 내주는 수가 있어야 인정한다.
+function spares(pos, m, limit, deep = true) {
+  if (offered(pos, m) > limit) return false;
+  pos.make(m);
+  let fine = true;
+  if (pos.inCheck())
+    for (const reply of deep ? pos.legal() : []) {
+      pos.make(reply);
+      fine = pos.legal().some((next) => spares(pos, next, limit, false));
+      pos.undo();
+      if (!fine) break;
+    }
+  if (!deep && pos.inCheck() && pos.legal().length) fine = false;
+  pos.undo();
+  return fine;
+}
 // 폰 하나보다 분명히 큰 기물을 스스로 내주었는지. 무엇을 두어도 잃을 기물이면 희생이 아니다.
 const SACRIFICE = 150;
 export function isSacrifice(fen, lan) {
   const pos = new Position(fen);
   const legal = pos.legal();
   const played = legal.find((m) => uci(m) === lan);
-  return offered(pos, played) >= SACRIFICE && legal.some((m) => m !== played && offered(pos, m) < SACRIFICE / 2);
+  const given = offered(pos, played);
+  return given >= SACRIFICE && legal.some((m) => m !== played && spares(pos, m, given - SACRIFICE));
 }

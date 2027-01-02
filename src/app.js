@@ -8,6 +8,7 @@ import { Match } from "./match.js";
 import { pieceSrc } from "./pieces.js";
 import { style, onStyle } from "./settings.js";
 import { openStudio } from "./studio.js";
+import { tune } from "./tune.js";
 import { sound } from "./sound.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -456,8 +457,29 @@ async function analyze(moves) {
 /* ---- 단추 ---- */
 
 const choice = (name) => $(`input[name=${name}]:checked`).value;
+// 직접 정하는 제한 시간. 마지막에 고른 것을 기억한다.
+const CLOCK = "chesstrial-clock";
+const clock = Object.fromEntries([...document.querySelectorAll("#clock .tune")].map((row) => [row.dataset.key, tune(row, keepClock)]));
+function keepClock() {
+  $("#clock").hidden = choice("time") !== "custom";
+  try {
+    localStorage.setItem(CLOCK, JSON.stringify({ time: choice("time"), minutes: clock.minutes.read(), increment: clock.increment.read() }));
+  } catch {
+    // 저장하지 못해도 이번 대국에는 적용한다.
+  }
+}
+try {
+  const saved = JSON.parse(localStorage.getItem(CLOCK)) || {};
+  for (const key in clock) clock[key].set(saved[key] ?? "");
+  for (const input of document.querySelectorAll("input[name=time]")) if (input.value === saved.time) input.checked = true;
+} catch {
+  // 저장된 값을 못 읽으면 기본값을 쓴다.
+}
+$("#clock").hidden = choice("time") !== "custom";
+for (const input of document.querySelectorAll("input[name=time]")) input.onchange = keepClock;
 function control() {
-  const [minutes, increment] = choice("time").split("+").map(Number);
+  const time = choice("time");
+  const [minutes, increment] = time === "custom" ? [clock.minutes.read(), clock.increment.read()] : time.split("+").map(Number);
   return minutes ? { time: minutes * 60000, increment: increment * 1000 } : null;
 }
 // 백을 잡을 쪽. 방을 만든 사람이나 엔진과 두는 사람이 host다.
@@ -476,22 +498,9 @@ for (const [name, { name: label }] of Object.entries(MODELS)) {
   $("#bot fieldset").append(node);
 }
 
-// 엔진 제한. 슬라이더와 숫자 칸이 같은 값을 가리키고, 마지막에 정한 값을 기억한다.
+// 엔진 제한. 마지막에 정한 값을 기억한다.
 const LIMITS = "chesstrial-limits";
-const tunes = Object.fromEntries(
-  [...document.querySelectorAll(".tune")].map((row) => {
-    const [range, number] = row.querySelectorAll("input[type=range], input[type=number]");
-    // 범위를 벗어나거나 비운 값은 가장 가까운 허용값이나 직전 값으로 고친다.
-    const set = (value) => {
-      if (value !== "" && Number.isFinite(+value)) range.value = value;
-      number.value = range.value;
-    };
-    range.oninput = () => (number.value = range.value);
-    number.oninput = () => number.value !== "" && (range.value = number.value);
-    number.onchange = () => set(number.value);
-    return [row.dataset.key, { set, range, number }];
-  }),
-);
+const tunes = Object.fromEntries([...document.querySelectorAll("#bot .tune")].map((row) => [row.dataset.key, tune(row)]));
 function limitDepth() {
   tunes.depth.range.disabled = tunes.depth.number.disabled = $("#deep").checked;
 }
@@ -510,10 +519,7 @@ $("#bot .close").onclick = () => $("#bot").close();
 $("#fight").onclick = () => {
   $("#bot").close();
   const values = {};
-  for (const key in tunes) {
-    tunes[key].set(tunes[key].number.value);
-    values[key] = +tunes[key].range.value;
-  }
+  for (const key in tunes) values[key] = tunes[key].read();
   const deep = $("#deep").checked;
   try {
     localStorage.setItem(LIMITS, JSON.stringify({ ...values, deep }));

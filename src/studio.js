@@ -1,4 +1,4 @@
-import { boardNames, specialBoards, moveNames, captureNames, mateNames, presets, style, setStyle, onStyle } from "./settings.js";
+import { boardNames, specialBoards, moveNames, captureNames, mateNames, presets, tiers, tierNames, style, setStyle, onStyle } from "./settings.js";
 import { shapeNames, materialNames, specialNames, pieceSrc } from "./pieces.js";
 import { Demo } from "./demo.js";
 import "./snowfall.js";
@@ -54,6 +54,8 @@ for (const group of groups) {
       if (group.preview) demo[group.preview]();
       else demo.stop(), demo.show(24);
     };
+    const tier = tiers[group.key]?.[value];
+    if (tier) (button.dataset.tier = tier), (button.title = tierNames[tier] + " 등급");
     choices.push({ group, value, button });
     box.append(button);
   }

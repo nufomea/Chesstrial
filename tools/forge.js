@@ -138,7 +138,7 @@ const pieces = {
         const k = y * N + x;
         if (!body.mask[k]) { run = 0; continue; }
         if (!run++) {
-          const u = x / U, thick = (8 + 3.4 * noise(u * 0.2, y * 0.02, 5) + 1.2 * noise(u * 0.5, 1, 6)) * U;
+          const u = x / U, thick = (9.5 + 3.2 * noise(u * 0.2, y * 0.02, 5) + 1.2 * noise(u * 0.5, 1, 6)) * U;
           const side = Math.min(1, Math.min(body.inner[clamp(y + 12 * K, 0, N - 1) * N + x] / 9 / K, 1));
           for (let j = -Math.round(thick * 0.42); j < thick * 0.75 * (0.35 + 0.65 * side); j++) if (y + j >= 0 && y + j < N) cap[(y + j) * N + x] = 1;
         }
@@ -149,12 +149,12 @@ const pieces = {
     const h = new Float32Array(N * N);
     for (let y = 0, k = 0; y < N; y++) for (let x = 0; x < N; x++, k++) {
       const u = x / U, v = y / U;
-      rough[k] = fbm(u * 0.14, v * 0.14, 11, 2) * 3 + noise(u * 0.9, v * 0.9, 2) * 0.07 + noise(u * 2.1, v * 2.1, 3) * 0.05;
+      rough[k] = fbm(u * 0.1, v * 0.1, 11, 2) * 2.2 + noise(u * 0.9, v * 0.9, 2) * 0.07 + noise(u * 2.1, v * 2.1, 3) * 0.05;
       const m = clamp(mound(u, v) / 3);
       const c = step(0.35, 0.75, pile[k]);
-      h[k] = Math.max(body.height[k] + c * 6 - ink[k] * 2.4 * (1 - c), c * 5, m * 7) + rough[k];
+      h[k] = Math.max(body.height[k] + c * 8 - ink[k] * 2 * (1 - c), c * 5, m * 7) + rough[k];
     }
-    const soft = blur(h, N, 5), low = blur(h, N, 14 * K);
+    const soft = blur(h, N, 8), low = blur(h, N, 14 * K);
     return paint(N, FINE, (x, y, k) => {
       const u = x / U, v = y / U;
       if (x < 1 || y < 1 || x > N - 2 || y > N - 2) return [0, 0, 0, 0];
@@ -166,13 +166,13 @@ const pieces = {
       const shut = clamp(1 - (low[k] - h[k]) * 0.13, 0.45, 1); // 움푹한 곳은 어둡다.
       const fresh = Math.max(c, m);
       const grain = (hash(x >> 1, y >> 1, 1) - 0.5) * 0.1;
-      const dark = white ? [0.46, 0.58, 0.76] : blend([0.035, 0.075, 0.16], [0.44, 0.56, 0.75], fresh);
-      const lit = white ? [1, 1, 1] : blend([0.36, 0.47, 0.64], [1, 1, 1], fresh);
+      const dark = white ? [0.5, 0.65, 0.88] : blend([0.04, 0.09, 0.22], [0.5, 0.64, 0.86], fresh);
+      const lit = white ? [1, 0.992, 0.975] : blend([0.36, 0.47, 0.64], [1, 1, 1], fresh);
       let tone = blend(dark, lit, clamp(sun * shut + grain));
       if (hash(x >> 2, y >> 2, 4) > 0.9965 && sun > 0.5) tone = [1, 1, 1];
       // 밝은 칸에서도 윤곽이 보이게 가장자리에 푸른 그늘을 둔다.
-      const rim = 1 - step(0, white ? 4 : 2, body.inner[k] / U);
-      if (body.mask[k] && !m) tone = blend(tone, white ? [0.13, 0.25, 0.45] : [0.02, 0.05, 0.12], rim * (white ? 0.95 : 0.5) * (1 - c * (white ? 0.2 : 0.5)));
+      const rim = 1 - step(0, white ? 3 : 2, body.inner[k] / U);
+      if (body.mask[k] && !m) tone = blend(tone, white ? [0.2, 0.36, 0.62] : [0.02, 0.05, 0.12], rim * (white ? 0.8 : 0.5) * (1 - c * (white ? 0.2 : 0.5)));
       return over([...tone, a], [0.08, 0.16, 0.32, shadow(u, v, 0.75)]);
     });
   },
@@ -225,13 +225,13 @@ const pieces = {
   // 기물 모양으로 솟은 바닷물
   sea(color, shape) {
     const white = color === "w";
-    const body = sculpt(shape, { round: 13, rough: 1.7, scale: 0.07, soft: 0.45, grow: 0.9, seed: white ? 3 : 40 });
+    const body = sculpt(shape, { round: 14, rough: 1.3, scale: 0.06, soft: 0.7, grow: 1.1, seed: white ? 3 : 40 });
     const ink = inked(shape), h = new Float32Array(N * N);
     for (let y = 0, k = 0; y < N; y++) for (let x = 0; x < N; x++, k++) {
       const u = x / U, v = y / U;
-      h[k] = body.height[k] + Math.sin(v * 0.42 + Math.sin(u * 0.13) * 2 + fbm(u * 0.07, v * 0.07, 2, 2) * 5) * 0.9 + fbm(u * 0.11, v * 0.11, 4, 2) * 2 - ink[k] * 1.3;
+      h[k] = body.height[k] + Math.sin(v * 0.24 + Math.sin(u * 0.1) * 1.6 + fbm(u * 0.05, v * 0.05, 2, 2) * 4) * 1.1 + fbm(u * 0.06, v * 0.06, 4, 2) * 2.6 - ink[k] * 1.5;
     }
-    const soft = blur(h, N, 4 * K);
+    const soft = blur(h, N, 5 * K), kind = shape.body.join("").length;
     // 튀어 오른 물방울 [x, y, 반지름]
     const drops = [[13, 72, 2.4], [18, 64, 1.5], [86, 70, 2.1], [81, 61, 1.4], [9, 80, 1.6], [91, 79, 1.5]];
     return paint(N, FINE, (x, y, k) => {
@@ -246,26 +246,29 @@ const pieces = {
       }
       if (!body.edge[k] || x < 1 || y < 1 || x > N - 2 || y > N - 2) return under;
       const n = slope(soft, k, N, 2.3), d = body.inner[k] / U;
-      const deep = white ? [0.42, 0.87, 0.88] : [0.0, 0.04, 0.12], shallow = white ? [0.95, 1, 0.99] : [0.01, 0.27, 0.42];
+      const deep = white ? [0.3, 0.82, 0.86] : [0.0, 0.07, 0.2], shallow = white ? [0.93, 1, 0.98] : [0.03, 0.4, 0.56];
       const px = u + n[0] * 16, py = v + n[1] * 16; // 굴절
       const sink = clamp(0.62 - py / 190 + fbm(px * 0.05, py * 0.05, 3, 3) * 0.7 + clamp(-n[1]) * 0.2);
       let tone = blend(deep, shallow, sink);
-      const wx = px + fbm(px * 0.07, py * 0.07, 12, 2) * 9, wy = py + fbm(px * 0.07, py * 0.07, 15, 2) * 9;
-      const web = step(0.17, 0, cells(wx / 13, wy / 10, 21));
-      tone = blend(tone, white ? [1, 1, 1] : [0.15, 0.7, 0.78], web * (white ? 0.7 : 0.4));
+      // 물속에서 일렁이는 빛줄기
+      const sway = noise(px * 0.06 + kind * 0.1, py * 0.075, 12) + 0.25 * noise(px * 0.13, py * 0.16, 13), web = step(0.16, 0, Math.abs(sway)) ** 2 * step(2, 6, d);
+      tone = blend(tone, white ? [1, 1, 1] : [0.25, 0.85, 0.9], web * (white ? 0.6 : 0.38));
       let a = (white ? 0.84 : 0.88) + 0.2 * (1 - n[2]);
-      for (let i = 0; i < 9; i++) {
-        const r = 0.6 + hash(i, 1, 60) * 1.3, e = Math.hypot(u - 33 - hash(i, 2, 60) * 34, v - 24 - hash(i, 3, 60) * 60) / r;
+      for (let i = 0; i < 6; i++) {
+        const r = 0.8 + hash(i, 1, kind) * 1.3, e = Math.hypot(u - 36 - hash(i, 2, kind) * 28, v - 24 - hash(i, 3, kind) * 56) / r;
         if (e < 1) tone = blend(tone, [1, 1, 1], 0.2 + 0.7 * step(0.55, 0.95, e));
       }
+      // 아래에서 비쳐 올라오는 빛
+      tone = blend(tone, white ? [0.85, 1, 0.97] : [0.05, 0.62, 0.72], step(4, 13, d) * step(30, 92, v) * (white ? 0.3 : 0.4));
       tone = blend(tone, white ? [0, 0.2, 0.32] : [0, 0.01, 0.05], step(3, 0.5, d) * 0.92);
       tone = blend(tone, white ? [1, 1, 1] : [0.2, 0.72, 0.78], step(1.7, 2.6, d) * step(5, 3, d) * clamp(0.25 - n[1] * 0.3 + n[0] * 0.5) * 0.9);
       const shine = Math.max(clamp(dot(n, norm(-0.42, -0.5, 0.78))) ** 46, 0.85 * clamp(dot(n, norm(0.55, 0.25, 0.75))) ** 70);
       tone = blend(tone, [1, 1, 1], clamp(shine * 1.25));
       tone = blend(tone, white ? [0, 0.45, 0.52] : [0.45, 0.95, 0.92], ink[k] * 0.5);
       // 밑동의 거품
-      const foam = step(84, 90, v + noise(u * 0.35, 3, 9) * 3) * step(0.05, 0.22, cells(u / 3.4, v / 3, 17));
-      tone = blend(tone, [1, 1, 1], (1 - foam) * step(84, 90, v + noise(u * 0.35, 3, 9) * 3) * 0.7 + foam * 0.15);
+      const crest = v + noise(u * 0.22, 3, 9) * 3.4 + Math.sin(u * 0.55) * 0.9, foam = step(84, 86, crest);
+      const bubble = clamp(cells(u / 3 + noise(v * 0.4, 1, 4) * 0.4, v / 2.6, 17) * 1.5);
+      tone = blend(tone, blend(white ? [0.72, 0.95, 0.97] : [0.5, 0.85, 0.92], [1, 1, 1], clamp(bubble * 1.2 + step(88, 85, crest) * 0.6)), foam * 0.96);
       return over([...tone, Math.max(a, shine, foam) * body.edge[k]], under);
     });
   },
@@ -305,7 +308,8 @@ const B = 2048, C = B / 8, Q = B / 1024;
 const square = (x, y, wave, scale, seed) => {
   const u = x / C + fbm((x / C) * scale, (y / C) * scale, seed, 3) * wave, v = y / C + fbm((x / C) * scale, (y / C) * scale, seed + 5, 3) * wave;
   const i = clamp(Math.floor(u), 0, 7), j = clamp(Math.floor(v), 0, 7);
-  return { lit: (i + j + 1) % 2, edge: Math.min(u - i, i + 1 - u, v - j, j + 1 - v) };
+  const rise = (t) => step(-0.1, 0.42, Math.min(t, 1 - t));
+  return { lit: (i + j + 1) % 2, edge: Math.min(u - i, i + 1 - u, v - j, j + 1 - v), heap: rise(u - i) * rise(v - j) };
 };
 const boards = {
   // 밝은 칸은 소복이 쌓인 눈, 어두운 칸은 눌러 다진 눈
@@ -313,9 +317,9 @@ const boards = {
     const h = new Float32Array(B * B), lit = new Float32Array(B * B);
     for (let y = 0, k = 0; y < B; y++) for (let x = 0; x < B; x++, k++) {
       const u = x / C, v = y / C, s = square(x, y, 0.1, 2.6, 3);
-      const p = step(-0.12, 0.34, s.edge);
+      const p = s.heap;
       lit[k] = 0.5 + (s.lit - 0.5) * step(0, 0.05, s.edge);
-      h[k] = s.lit ? 12 * p + fbm(u * 0.9, v * 0.9, 4, 2) * 14 : 4 - 12 * p + fbm(u * 0.9, v * 0.9, 4, 2) * 14;
+      h[k] = s.lit ? 2 + 17 * p + fbm(u * 1.1, v * 1.1, 4, 2) * 9 : 2 - 11 * p + fbm(u * 1.1, v * 1.1, 4, 2) * 9;
       h[k] += noise(u * 27, v * 27, 2) * 0.14 + noise(u * 60, v * 60, 5) * 0.16;
     }
     const soft = blur(h, B, 3), low = blur(h, B, 16 * Q);
@@ -323,7 +327,7 @@ const boards = {
       if (!x || !y || x === B - 1 || y === B - 1) return [0.8, 0.87, 0.95];
       const sun = clamp(dot(slope(soft, k, B, 0.95 * Q), LIGHT) * 0.95 + 0.2);
       const shut = clamp(1 - (low[k] - h[k]) * 0.035, 0.5, 1);
-      let tone = blend(blend([0.25, 0.38, 0.58], [0.5, 0.63, 0.82], lit[k]), blend([0.62, 0.74, 0.89], [1, 1, 1], lit[k]), clamp(sun * shut + (hash(x, y, 1) - 0.5) * 0.05 + (hash(x >> 1, y >> 1, 2) - 0.5) * 0.09));
+      let tone = blend(blend([0.27, 0.41, 0.64], [0.56, 0.69, 0.89], lit[k]), blend([0.66, 0.77, 0.91], [1, 0.992, 0.975], lit[k]), clamp(sun * shut + (hash(x, y, 1) - 0.5) * 0.05 + (hash(x >> 1, y >> 1, 2) - 0.5) * 0.09));
       if (hash(x >> 1, y >> 1, 4) > 0.9985) tone = [1, 1, 1];
       return tone;
     });

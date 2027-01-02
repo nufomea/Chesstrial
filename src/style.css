@@ -520,6 +520,47 @@ textarea {
   box-shadow: 0 0 0 1px var(--accent);
   background: #3b2f14;
 }
+/* 만듦새 등급. 고른 단추는 바깥에 한 겹을 더 둘러 구분한다. */
+.options [data-tier] {
+  border-color: var(--tier);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--tier) 34%, var(--card)), var(--card) 75%);
+  box-shadow:
+    0 0 0 1px var(--tier),
+    0 0 12px color-mix(in srgb, var(--tier) 45%, #0000);
+}
+.options [data-tier][aria-pressed="true"] {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--tier) 50%, var(--card)), #3b2f14 85%);
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+[data-tier="common"] {
+  --tier: #8b94a7;
+}
+[data-tier="rare"] {
+  --tier: #3d9bff;
+}
+[data-tier="epic"] {
+  --tier: #a855f7;
+}
+[data-tier="legend"] {
+  --tier: #ffbf2e;
+}
+[data-tier="myth"] {
+  --tier: #ff2f3f;
+  animation: myth 2.2s ease-in-out infinite alternate;
+}
+@keyframes myth {
+  to {
+    box-shadow:
+      0 0 0 1px var(--tier),
+      0 0 22px color-mix(in srgb, var(--tier) 85%, #0000);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-tier="myth"] {
+    animation: none;
+  }
+}
 .sample {
   display: flex;
   margin-bottom: 6px;

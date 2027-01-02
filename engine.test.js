@@ -383,6 +383,13 @@ test("기물을 스스로 내준 수만 희생이다", () => {
   assert.ok(!at("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6", "b5c6")); // 교환
   assert.ok(at("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6", "b5a6"));
 });
+test("무엇을 두어도 잃을 기물을 주는 것은 희생이 아니다", () => {
+  const at = (pgn, lan) => isSacrifice(fenOf(pgn), lan);
+  // 나이트는 어디로 가도 잡히고, 체크는 한 수 미룰 뿐이다.
+  for (const lan of ["h4f5", "h4g6"]) assert.ok(!at("1. e4 d5 2. Nf3 dxe4 3. Nh4 g5", lan));
+  // 나이트를 잃을 국면이어도 퀸을 내주면 희생이다.
+  assert.ok(at("1. e4 d5 2. Nf3 dxe4 3. Nh4 g5", "d1g4"));
+});
 test("크게 올린 수와 희생이면서 좋은 수는 탁월수다", () => {
   const on = { settled: true, sacrifice: () => false };
   const gift = { settled: true, sacrifice: () => true };

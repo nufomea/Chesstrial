@@ -10,11 +10,19 @@ import { Graph } from "./graph.js";
 import { Board } from "./board.js";
 import { Tree, movesTo } from "./tree.js";
 import { sound } from "./sound.js";
+import { tune } from "./tune.js";
+import { calm } from "./settings.js";
 
 const $ = (selector) => document.querySelector(selector);
 const FOCUS = { time: 5000, lines: 3 }; // 보고 있는 국면
 const REVIEW = { time: 400, lines: 2 }; // 그래프용 나머지 국면. 유일수 판정에 차선수가 필요하다.
 const LINE_LENGTH = 8;
+// 한 국면을 읽는 최대 시간(초). 나머지 국면은 그 8%를 쓰되 너무 얕아지지 않게 한다.
+const BUDGET = "chesstrial-analysis";
+function allow(seconds) {
+  FOCUS.time = seconds * 1000;
+  REVIEW.time = Math.max(300, seconds * 80);
+}
 
 let tree = new Tree(new Chess().fen());
 let line = tree.line(); // 보고 있는 수순의 마디들. line[0]은 시작 국면이다.
@@ -78,9 +86,12 @@ function store(key, result) {
   const old = cache.get(key);
   // 불러오지 못한 것을 기록해 되풀이해서 시도하지 않는다.
   if (result.failed) return cache.set(key, result);
-  if (!result.lines.length || (!result.complete && old?.depth > result.depth)) return;
-  cache.set(key, result);
+  // 다 읽은 결과에는 들인 시간을 적어, 시간을 늘리면 다시 읽게 한다.
+  const spent = Math.max(old?.spent || 0, result.done ? result.time : 0);
+  if (!result.lines.length || (!result.complete && old?.depth > result.depth)) return old && (old.spent = spent);
+  cache.set(key, { ...result, spent });
 }
+const enough = (entry, time) => !!entry && (entry.failed || entry.over || entry.spent >= time);
 
 function analyze() {
   const { key } = current;
@@ -88,11 +99,13 @@ function analyze() {
   focus.stop();
   const over = finished(game);
   if (over) cache.set(key, over);
-  else if (!known?.complete)
+  else if (!enough(known, FOCUS.time)) {
+    const { time } = FOCUS;
     focus.analyze(tree.start, uciMoves(current), FOCUS, (result) => {
-      store(key, { ...result, complete: result.done });
+      store(key, { ...result, complete: result.done, time });
       showEngine();
     });
+  }
   reviewNext();
 }
 
@@ -106,7 +119,7 @@ function reviewNext() {
   }
   for (const node of queue) {
     const { key } = node;
-    if (cache.has(key) || node === current) continue;
+    if (enough(cache.get(key), REVIEW.time) || node === current) continue;
     const moves = movesTo(node);
     const over = !node.children.length && finished(replay({ start: tree.start, moves }, moves.length));
     if (over) {
@@ -114,9 +127,10 @@ function reviewNext() {
       continue;
     }
     review.key = key;
+    const { time } = REVIEW;
     review.analyze(tree.start, uciMoves(node), REVIEW, (result) => {
       if (!result.done) return;
-      store(key, result);
+      store(key, { ...result, time });
       showEngine();
       reviewNext();
     });
@@ -290,6 +304,17 @@ function showLines(result, main) {
   $("#opening").textContent = openingName();
 }
 
+// 탁월수와 유일수는 기물이 도착했을 때 기호의 색으로 파동을 일으킨다.
+// 등급이 늦게 정해지면 그때 일으키고, 한 번 볼 때마다 한 번만 한다.
+const CHEERS = { brilliant: "#14a89a", only: "#3d8df0" }; // analysis.css의 .badge와 같은 색
+let waiting = null; // 아직 파동을 일으키지 않은 마디
+let arrived = false;
+function cheer(grade) {
+  if (!arrived || waiting !== current || !CHEERS[grade?.kind]) return;
+  waiting = null;
+  if (!calm) board.pulse(current.move.to, CHEERS[grade.kind]);
+}
+
 // 이번 수의 등급과 이유
 function showMove(value) {
   const { move } = current;
@@ -301,6 +326,7 @@ function showMove(value) {
     $("#heading").append(chip);
   }
   board.mark(move?.to, grade && badge(grade));
+  cheer(grade);
   // 전술과 평가 변화는 해석이 되는 엔진에서만 설명한다.
   const tactics = model.explains ? tacticRows(grade) : [];
   const notes = move ? (model.explains ? data.notes.slice(0, tactics.length ? 2 : 3) : []) : ["기물을 누르고 표시된 칸을 누르면 돼요. 화살표가 최선수예요."];
@@ -347,7 +373,7 @@ function showPoints() {
   const branched = !line.at(-1).main;
   graph.update(line.map((n) => points.get(n)), current.ply, branched ? tree.line().map((n) => points.get(n)) : []);
   $("#compared").hidden = !branched;
-  const ready = line.filter((n) => cache.has(n.key)).length;
+  const ready = line.filter((n) => enough(cache.get(n.key), REVIEW.time) || (n === current && cache.has(n.key))).length;
   $("#progress").textContent = ready < line.length ? `분석 중 ${ready}/${line.length}` : "누르면 그 수로 이동";
 }
 
@@ -494,9 +520,17 @@ function go(node) {
   game = replay({ start: tree.start, moves }, moves.length);
   data = explain(game, move, move && evaluate(new Chess(move.before)));
   // 이웃한 수로 갈 때만 기물이 미끄러진다. 분석에서는 이동과 포획 효과를 쓰지 않는다.
-  if (from && node.parent === from) board.play(game, move, { effect: "none", walk: "none" });
+  // 수를 되돌릴 때는 파동을 일으키지 않는다.
+  waiting = node === from || (from && node.ply < from.ply) ? null : node;
+  arrived = false;
+  const land = () => {
+    if (current !== node) return;
+    arrived = true;
+    cheer(verdict(node));
+  };
+  if (from && node.parent === from) board.play(game, move, { effect: "none", walk: "none" }).then(land);
   else if (from?.parent === node) board.back(game, from.move, move);
-  else board.set(game, move);
+  else board.set(game, move), setTimeout(land, 60);
   if (from && node.ply < from.ply) sound("back");
   $("#turn").textContent = data.result || (game.turn() === "w" ? "백" : "흑") + " 차례";
   showCriteria();
@@ -547,6 +581,23 @@ function load(next) {
   line = tree.line();
   go(line.at(-1));
 }
+// 보고 있는 수순을 PGN으로 복사한다. 표준 시작 국면이면 수순만, 아니면 시작 국면도 적는다.
+$("#export").onclick = async () => {
+  const button = $("#export");
+  const moves = line.slice(1).map((n) => n.move);
+  const played = replay({ start: tree.start, moves }, moves.length);
+  if (played.isCheckmate()) played.setHeader("Result", played.turn() === "w" ? "0-1" : "1-0");
+  else if (played.isGameOver()) played.setHeader("Result", "1/2-1/2");
+  const pgn = played.pgn().split("\n").filter((row) => !/^\[\w+ "[?.]*"\]$/.test(row) && !/^\[Result /.test(row)).join("\n").trim();
+  try {
+    if (!moves.length) throw new Error("빈 기보");
+    await navigator.clipboard.writeText(pgn);
+    button.textContent = "복사했어요";
+  } catch {
+    button.textContent = moves.length ? "복사하지 못했어요" : "둔 수가 없어요";
+  }
+  setTimeout(() => (button.textContent = "PGN 복사"), 1600);
+};
 const dialog = $("#pgn");
 $("#load").onclick = () => dialog.showModal();
 $("#cancel").onclick = () => dialog.close();
@@ -580,6 +631,24 @@ $("#model").onchange = () => {
   analyze();
   showEngine();
 };
+const budget = tune($("#budget"), (seconds) => {
+  allow(seconds);
+  try {
+    localStorage.setItem(BUDGET, String(seconds));
+  } catch {
+    // 저장하지 못해도 이번 분석에는 적용한다.
+  }
+  // 새 시간으로 모자란 국면만 다시 읽는다.
+  review.stop();
+  analyze();
+  showEngine();
+});
+try {
+  budget.set(localStorage.getItem(BUDGET) ?? "");
+} catch {
+  // 저장된 값을 못 읽으면 기본값을 쓴다.
+}
+allow(budget.read());
 use("chesstrial");
 
 function flip(flipped) {

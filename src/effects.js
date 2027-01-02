@@ -12,6 +12,9 @@ export class Effects {
   }
   clear() {
     this.particles = [];
+    if (this.running) return;
+    this.context.setTransform(1, 0, 0, 1, 0, 0);
+    this.context.clearRect(0, 0, this.canvas.width, this.canvas.height);
   }
   add(list) {
     this.particles.push(...list);
@@ -48,7 +51,7 @@ export class Effects {
           p.vy += Math.sin(p.age * 7 + p.phase) * 5 * dt;
         }
       }
-      const t = Math.max(0, p.age / p.life);
+      const t = p.life === Infinity ? 0 : Math.max(0, p.age / p.life);
       const size = (p.size ?? 1) * (1 + (p.grow || 0) * t);
       const s = unit * size;
       const cos = Math.cos(p.angle || 0) * s,
@@ -80,7 +83,9 @@ export class Effects {
       }
       return true;
     });
-    if (this.particles.length) requestAnimationFrame((next) => this.frame(next));
+    // 다 켜진 빛처럼 더는 변하지 않는 것만 남으면 그린 채로 멈춘다.
+    if (this.particles.length && this.particles.every((p) => p.still && p.age > p.still)) this.running = false;
+    else if (this.particles.length) requestAnimationFrame((next) => this.frame(next));
     else {
       c.setTransform(1, 0, 0, 1, 0, 0);
       c.clearRect(0, 0, width, width);
@@ -355,9 +360,11 @@ export const MASS = {
 // 위에서 (x, y) 칸으로 떨어지는 조명
 export const spotlight = (x, y) => [
   {
-    life: 1.1, fade: 0.8, glow: true, size: 1, x, y,
+    // 보드를 새로 차릴 때까지 비춘다.
+    life: Infinity, still: 0.25, glow: true, size: 1, x, y,
     path() {},
-    draw(c) {
+    draw(c, age) {
+      c.globalAlpha = smooth(age / 0.2);
       const light = c.createLinearGradient(0, -3.4, 0, 0.4);
       light.addColorStop(0, "#fff4cf00");
       light.addColorStop(1, "#fff0bf70");
@@ -371,6 +378,33 @@ export const spotlight = (x, y) => [
     },
   },
 ];
+
+// 좋은 수가 놓인 칸에서 퍼지는 파동
+export const ripple = (x, y, color) =>
+  [0, 0.2, 0.4].map((delay, i) => ({
+    delay, x, y, life: 1.15, fade: 0.75, path() {},
+    draw(c, age) {
+      const t = 1 - (1 - age / 1.15) ** 3;
+      const r = 0.45 + t * (2.3 - i * 0.35);
+      if (!i) {
+        const light = c.createRadialGradient(0, 0, 0, 0, 0, r);
+        light.addColorStop(0, color + "00");
+        light.addColorStop(0.75, color + "30");
+        light.addColorStop(1, color + "70");
+        c.fillStyle = light;
+        c.beginPath();
+        c.arc(0, 0, r, 0, 7);
+        c.fill();
+      }
+      for (const [width, ink] of [[0.14, color + "60"], [0.06, color], [0.02, "#ffffff"]]) {
+        c.lineWidth = width * (1 - 0.6 * t);
+        c.strokeStyle = ink;
+        c.beginPath();
+        c.arc(0, 0, r, 0, 7);
+        c.stroke();
+      }
+    },
+  }));
 
 /* ---- 효과 ---- */
 

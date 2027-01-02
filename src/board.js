@@ -1,6 +1,6 @@
 import { pieceSrc } from "./pieces.js";
 import { style, onStyle } from "./settings.js";
-import { Effects, EFFECTS, MASS, spotlight } from "./effects.js";
+import { Effects, EFFECTS, MASS, spotlight, ripple } from "./effects.js";
 import { SCENES, FINALES, STAGE, ALONG, PRESS, press } from "./scenes.js";
 import { route, around, leave, pace, schedule, wheels, footprints } from "./travel.js";
 import { sound } from "./sound.js";
@@ -145,6 +145,11 @@ export class Board {
       this.put(node, square);
       this.ground.append(node);
     }
+  }
+  // 칸에서 파동을 일으켜 좋은 수를 강조한다. 기물을 가리지 않게 바닥에 그린다.
+  pulse(square, color) {
+    const [x, y] = this.spot(square);
+    this.floor.add(ripple(x + 0.5, y + 0.5, color));
   }
   // 칸의 오른쪽 위에 표시를 붙인다.
   mark(square, node) {
