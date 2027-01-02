@@ -33,7 +33,7 @@ onmessage = async ({ data: { start, moves, options } }) => {
   };
   // 한눈에 본 결과. 분석에서만 쓴다.
   let first = {};
-  engine.onGlance = (...args) => (first = { glance: line(...args) });
+  engine.onGlance = (cp, mate, move, instant) => (first = { glance: { ...line(cp, mate, move), instant } });
   engine.onSecond = (...second) => result.lines.push(line(...second));
   engine.onDepth = (depth, ...args) => {
     result = { depth, lines: [line(...args)], ...first };

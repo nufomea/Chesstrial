@@ -171,10 +171,19 @@ test("지는 국면에서도 평가치가 크게 떨어지면 실수다", () => 
   assert.equal(grade("w", "x", lines(-500), -10000), "큰 실수");
   assert.equal(grade("w", "x", lines(-2000), -10000), "좋은 수");
 });
-test("여전히 이기고 있으면 평가치가 떨어져도 부정확한 수까지만 준다", () => {
-  assert.equal(grade("w", "x", lines(2000), 1100), "부정확한 수");
+test("여전히 이기고 있어도 평가치가 크게 떨어지면 실수다", () => {
+  assert.equal(grade("w", "x", lines(2000), 1100), "큰 실수");
+  assert.equal(grade("b", "x", lines(-2000), -1650), "실수");
+  assert.equal(grade("w", "x", lines(2000), 1800), "부정확한 수");
+  assert.equal(grade("w", "x", lines(2000), 1900), "좋은 수");
   assert.equal(grade("w", "x", lines(10000), 1500), "좋은 수");
   assert.equal(grade("w", "x", lines(10000), 0), "큰 실수");
+});
+test("바로 보이는 수는 차선수와 차이가 커도 유일수가 아니다", () => {
+  const easy = (found, instant) => grade("w", "a", lines(50, -200), 50, { found, instant });
+  assert.equal(easy(true, true), "최선수");
+  assert.equal(easy(true, false), "유일수");
+  assert.equal(easy(false, true), "유일수");
 });
 test("유일수는 강제수와 교환이 아니면서 차선수가 크게 나쁠 때만 준다", () => {
   assert.equal(grade("w", "a", lines(50, -200), 50), "유일수");
@@ -308,6 +317,7 @@ test("Dolus 3 WebAssembly가 원본과 같은 수와 점수를 낸다", async ()
     assert.deepEqual([best, ...last], expected);
     assert.equal(pv[0], best);
     assert.ok(new Chess(pvFen(fen, moves)).moves({ verbose: true }).some((m) => m.lan === first[2]));
+    assert.match(first[3], /^[a-h][1-8][a-h][1-8]/);
     assert.notEqual(second[2], best);
     assert.ok(second[0] <= last[1]);
     const game = new Chess(fen);
@@ -419,7 +429,7 @@ test("한눈에 보는 탐색은 국면과 이후 탐색을 바꾸지 않는다"
   const before = [pos.h1, pos.h2, ...pos.board].join();
   const line = glance(pos);
   assert.equal([pos.h1, pos.h2, ...pos.board].join(), before);
-  assert.ok(pos.legal().some((m) => uci(m) === line.moves[0]));
+  for (const lan of [line.moves[0], line.instant]) assert.ok(pos.legal().some((m) => uci(m) === lan));
 });
 
 test("이기고 있든 지고 있든 뛰어난 수를 같은 기준으로 가린다", () => {

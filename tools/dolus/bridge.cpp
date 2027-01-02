@@ -15,8 +15,8 @@ EM_JS(void, report, (int depth, int cp, int mate, const char* pv), { Module.onDe
 // 차선수의 { 차례 기준 점수, 메이트까지 남은 수, 수 }를 알린다.
 EM_JS(void, report_second, (int cp, int mate, const char* move), { Module.onSecond?.(cp, mate, UTF8ToString(move)); });
 
-// 한눈에 본 { 차례 기준 점수, 메이트까지 남은 수, 수 }를 알린다.
-EM_JS(void, report_glance, (int cp, int mate, const char* move), { Module.onGlance?.(cp, mate, UTF8ToString(move)); });
+// 한눈에 본 { 차례 기준 점수, 메이트까지 남은 수, 수, 1수만 읽었을 때의 수 }를 알린다.
+EM_JS(void, report_glance, (int cp, int mate, const char* move, const char* instant), { Module.onGlance?.(cp, mate, UTF8ToString(move), UTF8ToString(instant)); });
 
 static int mate_of(core::Value v) {
     if (v >= core::MATE_IN_MAX_PLY) return (core::VALUE_MATE - v + 1) / 2;
@@ -42,8 +42,12 @@ static void glance(const char* fen, const std::vector<core::Move>& list) {
     p.main().clear_history();
     search::SearchLimits limits;
     limits.depth = 3;
-    const auto r = p.go(fen, list, limits, {}, {}, {});
-    if (r.ok && r.best != core::MOVE_NONE) report_glance(r.score_stm, mate_of(r.score_stm), game::to_uci(r.best).c_str());
+    std::string instant;
+    const auto r = p.go(fen, list, limits, {}, [&](const search::IterationInfo& it) {
+        if (it.depth == 1 && it.bound == core::BOUND_EXACT && !it.pv.empty()) instant = game::to_uci(it.pv[0]);
+    }, {});
+    if (r.ok && r.best != core::MOVE_NONE)
+        report_glance(r.score_stm, mate_of(r.score_stm), game::to_uci(r.best).c_str(), instant.c_str());
 }
 
 // 최선수를 뺀 수 가운데 가장 높은 점수를 얕은 깊이부터 다시 읽는다. ms 안에 끝난 가장 깊은 결과를 알린다(0은 제한 없음).

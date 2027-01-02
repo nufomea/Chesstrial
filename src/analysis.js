@@ -170,6 +170,7 @@ function verdict(node) {
   const known = {
     ...factsOf(node),
     found: was?.glance?.moves[0] === move.lan,
+    instant: was?.glance?.instant === move.lan,
     replies: lift(now?.lines),
     glance: now?.glance && lift([now.glance])[0],
     obvious: () => obvious(move, after.moves[0]),

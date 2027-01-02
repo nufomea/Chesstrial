@@ -13,7 +13,6 @@ const ERRORS = [
   { name: "부정확한 수", kind: "slip", mark: "?!", chance: 5, cp: 150 },
 ];
 const MATE_CP = 1500; // 메이트는 최소한 이 정도 평가치로 본다.
-const SAFE = 90; // 두고 나서도 승률이 이 이상이면 평가치가 떨어져도 부정확한 수까지만 준다.
 
 // 아래 등급은 이기고 있는지와 상관없이 수 자체가 얼마나 좋고 찾기 어려웠는지만 본다.
 // 뚜렷한 차이: 승률이나 평가치 중 하나라도 이만큼 벌어졌을 때.
@@ -27,10 +26,10 @@ const HOPE = 5;
 // 수의 등급을 정한다. lines는 두기 전 국면의 상위 수순, after는 둔 뒤의 점수이며 모두 백 기준이다.
 // book: 이론에 있는 수, forced: 합법수가 하나뿐, exchange: 기물 교환 중의 당연한 포획
 // sacrifice: 기물을 내주는 수인지 알려 주는 함수, settled: 두 점수를 충분히 깊게 읽었는지
-// found: 한눈에도 이 수가 가장 먼저 보이는지, replies: 둔 뒤 국면의 상위 수순, glance: 둔 뒤 국면을 한눈에 본 수순, obvious: 최선의 응수가 당연한 포획인지 알려 주는 함수
+// found, instant: 3수나 1수만 읽어도 이 수가 가장 먼저 보이는지, replies: 둔 뒤 국면의 상위 수순, glance: 둔 뒤 국면을 한눈에 본 수순, obvious: 최선의 응수가 당연한 포획인지 알려 주는 함수
 export function judge(
   color, lan, lines, after,
-  { book, forced, exchange, sacrifice, settled, found, replies = [], glance, obvious } = {},
+  { book, forced, exchange, sacrifice, settled, found, instant, replies = [], glance, obvious } = {},
 ) {
   if (book) return { name: "이론수", kind: "book", mark: "/" };
   if (forced) return { name: "강제수", kind: "forced", mark: ">" };
@@ -54,7 +53,8 @@ export function judge(
     const given = near && sacrifice?.();
     if (rose || given) return { name: "탁월수", kind: "brilliant", mark: "!!", why: given ? "sacrifice" : "rise" };
   }
-  if (best && second && !exchange && clear(first.cp, second.cp)) return { name: "유일수", kind: "only", mark: "!" };
+  // 1수만 읽어도 보이고 더 읽어도 그대로인 수는 쉬운 수다.
+  if (best && second && !exchange && !(found && instant) && clear(first.cp, second.cp)) return { name: "유일수", kind: "only", mark: "!" };
   // 나도 상대도 찾기 어려운 수여야 한다. 상대가 최선의 응수를 놓치면 두기 전보다 뚜렷하게 좋아진다.
   const [reply, other] = replies;
   if (
@@ -64,7 +64,7 @@ export function judge(
     return { name: "흥미로운 수", kind: "interesting", mark: "!?", why: "trap" };
   if (best) return { name: "최선수", kind: "best", mark: "+" };
   for (const { name, kind, mark, chance: limit, cp } of ERRORS) {
-    if (fell < limit && !(dropped >= cp && (kind === "slip" || chance(after) < SAFE))) continue;
+    if (fell < limit && dropped < cp) continue;
     if (kind === "slip" && settled && glance && chance(glance.cp) - chance(first.cp) >= HOPE && clear(glance.cp, after))
       return { name: "아쉬운 수", kind: "regret", mark: "−", bad: true, why: "tempting" };
     return { name, kind, mark, bad: true };
