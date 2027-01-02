@@ -8,7 +8,8 @@ export const boardNames = {
   emerald: "에메랄드",
   frost: "프로스트",
 };
-export const captureNames = {
+// 잡을 때와 체크메이트에 이름이 같은 짝이 있는 효과
+const pairs = {
   shatter: "산산조각",
   fly: "날려버리기",
   slash: "두 동강",
@@ -19,19 +20,14 @@ export const captureNames = {
   ice: "얼음물에 빠뜨리기",
   cape: "망토 마술",
   kraken: "크라켄 소환",
-  none: "없음",
 };
+export const captureNames = { ...pairs, none: "없음" };
 export const mateNames = {
+  ...pairs,
   topple: "모두 쓰러지기",
-  shatter: "모두 부서지기",
-  blast: "날려버리기",
-  burn: "재가 되기",
-  sand: "모래로 사라지기",
   spotlight: "승자만 비추기",
-  ufo: "UFO에 납치",
   tornado: "토네이도에 휩쓸리기",
   sniper: "스나이퍼 저격",
-  ice: "얼음물에 빠지기",
   wave: "파도에 휩쓸리기",
   none: "없음",
 };
@@ -64,6 +60,7 @@ export const style = {
 };
 try {
   const saved = JSON.parse(localStorage.getItem(KEY)) || {};
+  if (saved.mate === "blast") saved.mate = "fly"; // 예전 이름
   for (const key in choices) if (Object.hasOwn(choices[key], saved[key])) style[key] = saved[key];
   if (typeof saved.sound === "boolean") style.sound = saved.sound;
 } catch {

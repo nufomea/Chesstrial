@@ -1,7 +1,7 @@
 import { pieceSrc } from "./pieces.js";
 import { style, onStyle } from "./settings.js";
 import { Effects, EFFECTS, MASS, spotlight } from "./effects.js";
-import { SCENES, FINALES, STAGE } from "./scenes.js";
+import { SCENES, FINALES, STAGE, PRESS, press } from "./scenes.js";
 import { sound } from "./sound.js";
 
 const STRIKES = { ...EFFECTS, ...SCENES };
@@ -9,6 +9,8 @@ const ENDINGS = { ...MASS, ...FINALES };
 const SLIDE = 190; // 기물이 미끄러지는 시간(ms)
 const LEAP = 1000; // 뛰어올라 찍어 누르고 내려설 때까지의 시간(ms)
 const SLAM = 0.34; // 그 가운데 부딪히는 순간
+// 체크메이트에서 기물 하나의 연출이 끝나기를 기다리는 시간(ms)
+const LASTING = { sand: 1500, ice: 1650, cape: 2000, kraken: 1700, stomp: 1000 };
 const WORTH = { p: 0.5, n: 0.8, b: 0.8, r: 1, q: 1.3 }; // 잡은 기물에 따른 보드 흔들림
 const PIECE = { p: "폰", n: "나이트", b: "비숍", r: "룩", q: "퀸", k: "킹" };
 const at = (square) => [square.charCodeAt(0) - 97, 8 - square[1]];
@@ -299,6 +301,14 @@ export class Board {
       await wait(time * 1000);
       return this.round === round;
     }
+    // 긴 소리가 겹쳐 커지지 않도록 비슷한 때에 시작하는 것은 한 번만 낸다.
+    let heard = 0;
+    const play = (name) => {
+      if (this.mute || (STAGE[name] && performance.now() - heard < 300)) return;
+      heard = performance.now();
+      sound(name);
+    };
+    const stamp = last && this.men.get(last.to)?.node;
     const run = order.map(async ({ square, man, x, y, distance }) => {
       await wait(distance ? 260 + distance * 130 : 0);
       if (this.round !== round) return;
@@ -326,12 +336,17 @@ export class Board {
         ).finished.catch(() => {});
         return;
       }
-      man.node.remove();
       this.men.delete(square);
-      const name = effect === "blast" ? "fly" : effect;
-      if (!this.mute) sound(name);
-      this.effects.add(STRIKES[name](man.node, x + 0.5, y + 0.5, dx, dy));
-      await wait({ sand: 1500, ice: 1650 }[effect] ?? 900);
+      if (effect === "stomp") {
+        // 메이트한 기물의 분신이 떨어져 찍는다.
+        this.effects.add(press(stamp ?? man.node, x + 0.5, y + 0.5));
+        await wait(PRESS * 1000);
+        if (this.round !== round) return;
+        this.flatten(man.node);
+      } else man.node.remove();
+      play(effect);
+      this.effects.add(STRIKES[effect](man.node, x + 0.5, y + 0.5, dx, dy));
+      await wait(LASTING[effect] ?? 900);
     });
     await Promise.all(run);
     return this.round === round;

@@ -14,17 +14,20 @@ const fill = (c, color, x, y, rx, ry = rx) => {
   c.fill();
 };
 // 구멍 앞쪽 가장자리 아래를 가려 구멍 속으로 들어가는 것처럼 보이게 한다.
-function within(c, rx, ry, draw) {
+// 자르기는 느리므로 가라앉기 시작한 뒤(on)에만 한다.
+function within(c, on, rx, ry, draw) {
   c.save();
-  c.beginPath();
-  c.moveTo(-4, BASE);
-  c.lineTo(-4, -4);
-  c.lineTo(4, -4);
-  c.lineTo(4, BASE);
-  c.lineTo(rx, BASE);
-  c.ellipse(0, BASE, rx, ry, 0, 0, Math.PI);
-  c.closePath();
-  c.clip();
+  if (on) {
+    c.beginPath();
+    c.moveTo(-4, BASE);
+    c.lineTo(-4, -4);
+    c.lineTo(4, -4);
+    c.lineTo(4, BASE);
+    c.lineTo(rx, BASE);
+    c.ellipse(0, BASE, rx, ry, 0, 0, Math.PI);
+    c.closePath();
+    c.clip();
+  }
   draw();
   c.restore();
 }
@@ -54,7 +57,7 @@ function ice(image, x, y) {
       fill(c, "#1e86c0", 0, BASE + ry * 0.25, rx * 0.86, ry * 0.7);
     }
     if (sink < 1)
-      within(c, open ? rx : 4, open ? ry : 4, () => {
+      within(c, sink > 0, rx, ry, () => {
         c.translate(Math.sin(age * 60) * 0.012 * (age < 0.35), sink * 1.25);
         c.rotate(Math.sin(age * 9) * 0.1 * span(age, 0.6, 0.8));
         c.drawImage(plain, -0.5, -0.5, 1, 1);
@@ -213,9 +216,25 @@ function kraken(image, x, y) {
       const sway = Math.sin(age * 8 + u * 5 + seed) * 0.035 * u;
       return [px + sway, py + sway * 0.6, mix(0.115, 0.03, i / n)];
     });
-    for (const [px, py, r] of dots) fill(c, "#2a0d3d", px, py, r + 0.028);
-    for (const [px, py, r] of dots) fill(c, "#8e44c4", px, py, r);
-    for (let i = 3; i < n; i += 4) fill(c, "#ffc4ec", dots[i][0], dots[i][1] + dots[i][2] * 0.35, dots[i][2] * 0.42);
+    // 여러 기물을 한꺼번에 휘감아도 느려지지 않도록 굵기가 줄어드는 몇 개의 선으로 그린다.
+    c.lineCap = c.lineJoin = "round";
+    for (const [color, edge] of [["#2a0d3d", 0.028], ["#8e44c4", 0]]) {
+      c.strokeStyle = color;
+      for (let i = 0; i < n; i += 3) {
+        c.lineWidth = 2 * (dots[i + 1][2] + edge);
+        c.beginPath();
+        for (let k = i; k <= i + 3; k++) c.lineTo(dots[k][0], dots[k][1]);
+        c.stroke();
+      }
+    }
+    c.fillStyle = "#ffc4ec";
+    c.beginPath();
+    for (let i = 3; i < n; i += 4) {
+      const [px, py, r] = dots[i];
+      c.moveTo(px + r * 0.42, py + r * 0.35);
+      c.arc(px, py + r * 0.35, r * 0.42, 0, 7);
+    }
+    c.fill();
   };
   const draw = (c, age) => {
     const open = span(age, 0, 0.28) * (1 - span(age, 1.4, 1.68));
@@ -229,11 +248,9 @@ function kraken(image, x, y) {
     fill(c, "#5b1fb0", 0, 0, 0.5);
     fill(c, "#12021f", 0, 0, 0.4);
     c.rotate(age * 2.4);
-    c.strokeStyle = "#d9a6ff";
-    c.shadowColor = "#b35cff";
-    c.shadowBlur = 12;
-    c.lineWidth = 0.045;
-    for (const r of [0.86, 0.7]) {
+    for (const [r, width, color] of [[0.86, 0.16, "#b35cff66"], [0.86, 0.045, "#d9a6ff"], [0.7, 0.045, "#d9a6ff"]]) {
+      c.strokeStyle = color;
+      c.lineWidth = width;
       c.beginPath();
       c.arc(0, 0, r, 0, 7);
       c.stroke();
@@ -247,7 +264,7 @@ function kraken(image, x, y) {
     for (let i = 0; i < 12; i++) fill(c, "#f3dcff", Math.cos(i * 0.5236) * 0.78, Math.sin(i * 0.5236) * 0.78, 0.035);
     c.restore();
     if (sink >= 1) return;
-    within(c, 0.66, 0.24, () => {
+    within(c, sink > 0, 0.66, 0.24, () => {
       c.translate(0, sink * 1.5);
       ARMS.back.forEach((points, i) => arm(c, points, rise, age, i * 2));
       c.save();
@@ -260,6 +277,23 @@ function kraken(image, x, y) {
     });
   };
   return [scene(x, y, 1.7, draw), ...splash(x, y, 1.15, 14, ["#d9a6ff", "#8e44c4", "#ffffff"])];
+}
+
+// 위에서 떨어져 (x, y)를 찍고 다시 떠오르며 사라지는 기물
+export const PRESS = 0.22;
+export function press(image, x, y) {
+  const body = sprite(image);
+  return [
+    scene(x, y, 0.95, (c, age) => {
+      const fall = clamp(age / PRESS) ** 2,
+        rise = span(age, 0.6, 0.95);
+      const squash = age > PRESS ? Math.exp(-(age - PRESS) * 14) : 0;
+      c.globalAlpha = clamp(age / 0.1) * (1 - rise);
+      c.translate(0, mix(-2.2, -0.13, fall) - rise * 1.2 + 0.1 * squash);
+      c.scale(1 + 0.18 * squash, 1 - 0.2 * squash);
+      c.drawImage(body, -0.5, -0.5, 1, 1);
+    }),
+  ];
 }
 
 export const SCENES = { ice, cape, kraken };
