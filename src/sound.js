@@ -59,11 +59,11 @@ const SOUNDS = {
   sand: () => (hiss("bandpass", 2600, 5200, 1.1, 0.28), hiss("highpass", 5200, 3600, 0.8, 0.1, 0.15)),
   stomp: () => (tone(140, 34, 0.32, 0.9), hiss("lowpass", 900, 120, 0.22, 0.8)),
   // 모터 소리. 움직이는 동안(초) 음이 올라갔다가 유지되고, 멈추면서 내려간 뒤 딸깍 멈춘다.
-  auto: (length = 0.7, delay = 0) => {
+  auto: (length = 0.6, delay = 0) => {
     const at = audio.currentTime + delay,
-      up = at + length * 0.32,
-      down = at + length * 0.68,
-      end = at + length;
+      up = at + length * 0.42,
+      down = at + length * 0.46,
+      end = at + length * 0.9;
     const filter = audio.createBiquadFilter();
     filter.type = "lowpass";
     filter.frequency.value = 1500;
@@ -73,7 +73,7 @@ const SOUNDS = {
     gain.gain.setValueAtTime(0.13, down);
     gain.gain.exponentialRampToValueAtTime(0.0001, end);
     filter.connect(gain).connect(audio.destination);
-    for (const [type, low, high] of [["sawtooth", 55, 165], ["square", 111, 334], ["triangle", 440, 1320]]) {
+    for (const [type, low, high] of [["sawtooth", 48, 210], ["square", 97, 424], ["triangle", 390, 1700]]) {
       const source = audio.createOscillator();
       source.type = type;
       source.frequency.setValueAtTime(low, at);

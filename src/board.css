@@ -1,4 +1,10 @@
 /* 보드 테마. 견본에서도 쓰므로 data-board가 붙은 어디에나 적용된다. */
+[data-board] {
+  --surface: none;
+  --chip: none;
+  --light-face: var(--light);
+  --dark-face: var(--dark);
+}
 [data-board="walnut"] {
   --light: #e3bf8b;
   --dark: #8a5430;
@@ -53,6 +59,10 @@
   --dark: #5f7ea6;
   --rim: linear-gradient(135deg, #ffffff, #b4c8e0);
   --surface: url("./matter/snow-board.webp");
+  --chip: url("./matter/snow-chip.webp");
+  --light-face: #0000;
+  --dark-face: #0000;
+  --grain: linear-gradient(#0000, #0000);
   --border: url("./matter/snow-rim.webp");
   --mark: #3d9bff;
   --glow: #2c4562;
@@ -62,6 +72,10 @@
   --dark: #175a80;
   --rim: linear-gradient(135deg, #d9f6ff, #1d5f86 45%, #9fdcf2);
   --surface: url("./matter/ice-board.webp");
+  --chip: url("./matter/ice-chip.webp");
+  --light-face: #0000;
+  --dark-face: #0000;
+  --grain: linear-gradient(#0000, #0000);
   --border: url("./matter/ice-rim.webp");
   --mark: #e79bff;
   --glow: #0c3d59;
@@ -71,6 +85,10 @@
   --dark: #06506b;
   --rim: linear-gradient(135deg, #f3e0b4, #b98f52 50%, #e9d09a);
   --surface: url("./matter/sea-board.webp");
+  --chip: url("./matter/sea-chip.webp");
+  --light-face: #0000;
+  --dark-face: #0000;
+  --grain: linear-gradient(#0000, #0000);
   --border: url("./matter/sea-rim.webp");
   --mark: #ffe96b;
   --glow: #07425c;
@@ -80,14 +98,18 @@
   --dark: #17324a;
   --rim: linear-gradient(135deg, #ffffff5c, #bdf5ea24 30% 70%, #ffffff47);
   --surface: url("./matter/glass-board.webp");
+  --chip: url("./matter/glass-chip.webp");
+  --light-face: #0000;
+  --dark-face: #0000;
+  --grain: linear-gradient(#0000, #0000);
   --mark: #ffe14d;
   --glow: #33305c;
 }
 .light {
-  background: var(--grain), var(--light);
+  background: var(--grain), var(--light-face);
 }
 .dark {
-  background: var(--grain), var(--dark);
+  background: var(--grain), var(--dark-face);
 }
 
 /* 테두리는 보드를 감싼 .stage나 .frame이 맡는다. */
@@ -167,13 +189,10 @@ button.target,
 /* 특수 보드 */
 .squares {
   position: relative;
-  background: var(--surface, none) 0 0 / 100% 100%;
+  background: var(--surface) 0 0 / 100% 100%;
 }
 .sample {
-  background: var(--surface, none) 0 0 / 400% auto;
-}
-:is([data-board="snow"], [data-board="ice"], [data-board="sea"], [data-board="glass"]) :is(.light, .dark) {
-  background: none;
+  background: var(--chip) 0 0 / 100% 100%;
 }
 /* 눈 더미, 얼음 조각, 모래톱이 테두리 밖까지 덮는다. */
 :is([data-board="snow"], [data-board="ice"], [data-board="sea"]) :is(.stage, .frame) {
@@ -236,7 +255,7 @@ html[data-board="glass"] {
 }
 .sample[data-board="glass"] {
   background:
-    var(--surface) 0 0 / 400% auto,
+    var(--chip) 0 0 / 100% 100%,
     linear-gradient(120deg, #3f8cff, #c04dff 55%, #17d1b5);
 }
 /* 눈 보드에서 기물이 떠난 자리 */
@@ -262,7 +281,7 @@ html[data-board="glass"] {
   box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--mark) 68%, #0000);
 }
 .squares .check {
-  background: radial-gradient(#ff2d2d 15%, #ff2d2da0 50%, #0000 78%), var(--dark);
+  background: radial-gradient(#ff2d2d 15%, #ff2d2da0 50%, #0000 78%), var(--dark-face);
 }
 .squares .target:after {
   content: "";
@@ -348,6 +367,32 @@ html[data-board="glass"] {
   filter: none;
   transition-duration: 0.08s;
 }
+/* 특수 보드는 칸 아래에 그림이 있으므로 칸을 어두운 막으로 덮고, 비춘 칸만 막을 걷는다. */
+:is([data-board="snow"], [data-board="ice"], [data-board="sea"], [data-board="glass"]) .lights .squares {
+  & > * {
+    filter: none;
+    background: #04060ceb;
+    box-shadow: none;
+    color: #0000;
+    transition: background-color 0.35s;
+  }
+  & > .lit {
+    background: radial-gradient(circle at 50% 62%, #ffe9a84d 20%, #ffdf9026 42%, #04060ceb 74%);
+  }
+}
+/* 흐르는 물빛이 막 위로 비치지 않게 한다. */
+.lights .squares:before,
+.lights .squares:after,
+.lights .ground {
+  opacity: 0 !important;
+  transition: opacity 0.35s;
+}
+:is(.stage, .frame):before {
+  transition: filter 0.35s;
+}
+:is(.stage, .frame):has(.lights):before {
+  filter: brightness(0.2);
+}
 @keyframes dim {
   to {
     filter: brightness(0.62) saturate(0.7);
@@ -363,4 +408,14 @@ html[data-board="glass"] {
     inset: 6px;
     width: calc(100% - 12px);
   }
+}
+
+/* 눈 보드를 고르면 화면에 내리는 눈 */
+.snowfall {
+  position: fixed;
+  z-index: 50;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }

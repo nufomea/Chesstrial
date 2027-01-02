@@ -12,9 +12,14 @@ const GLIDE = 500; // 효과와 함께 움직일 때 미끄러지는 시간
 const LEAP = 1000; // 뛰어올라 찍어 누르고 내려설 때까지의 시간(ms)
 const SLAM = 0.34; // 그 가운데 부딪히는 순간
 // 체크메이트에서 기물 하나의 연출이 끝나기를 기다리는 시간(ms)
-const LASTING = { sand: 1500, ice: 1650, cards: 1600, kraken: 1700, stomp: 1000 };
+const LASTING = { sand: 1500, ice: 1650, cards: 1600, kraken: 1700, stomp: 1000, auto: 600 };
 // 잡을 때와 짝이 같은 체크메이트 효과는 킹부터 하나씩 사라진다. i번째 기물의 차례(ms)
-const turn = (i) => (i ? 300 + i * 240 : 0);
+// 남은 기물이 많으면 간격을 좁혀, 마지막 기물의 연출(lasting)까지 ALL 안에 끝낸다.
+const ALL = 3600;
+const turns = (count, lasting) => {
+  const gap = Math.min(240, (ALL - lasting - 300) / count);
+  return (i) => (i ? 300 + i * gap : 0);
+};
 const WORTH = { p: 0.5, n: 0.8, b: 0.8, r: 1, q: 1.3 }; // 잡은 기물에 따른 보드 흔들림
 const PIECE = { p: "폰", n: "나이트", b: "비숍", r: "룩", q: "퀸", k: "킹" };
 const at = (square) => [square.charCodeAt(0) - 97, 8 - square[1]];
@@ -189,6 +194,8 @@ export class Board {
     while (this.driving) await this.driving;
     if (this.round !== round) return false;
     const path = walk === "none" ? [this.spot(move.from), this.spot(move.to)] : route(this.spot(move.from), this.spot(move.to));
+    const way = rook && (walk === "none" ? [this.spot(rook.start), this.spot(end)] : around(this.spot(rook.start), this.spot(end)));
+    const pair = way ? Math.max(pace[walk](path), pace[walk](way)) : 0; // 캐슬링하는 두 기물은 함께 도착한다.
     let entry,
       arrival = LEAP * SLAM;
     if (driven) this.depart(victim.node, this.spot(victimAt), this.toward(move));
@@ -203,16 +210,14 @@ export class Board {
       this.slide(mover.node, move.to, from);
       arrival = 40;
     } else {
-      const time = Math.max(pace[walk](path), early && !stage ? GLIDE : 0);
+      const time = Math.max(pace[walk](path), pair, early && !stage ? GLIDE : 0);
       const wait = stage || (from ? 170 : 0);
       entry = this.travel(mover.node, move.to, path, { walk, wait, time, from });
       arrival = wait + time - 30;
       if (!this.mute && walk !== "none") sound(walk, time / 1000, wait / 1000);
     }
     if (rook) {
-      const ends = [this.spot(rook.start), this.spot(end)];
-      const way = walk === "none" ? ends : around(...ends);
-      this.travel(rook.node, end, way, { walk, time: pace[walk](way) });
+      this.travel(rook.node, end, way, { walk, time: pair });
     }
     this.highlight(chess, move);
     const arrived = new Promise((resolve) => {
@@ -272,7 +277,7 @@ export class Board {
   // 바퀴로 굴러 보드를 떠난다.
   depart(node, spot, toward) {
     const path = leave(spot, toward);
-    const time = pace.auto();
+    const time = pace.auto(path);
     return this.follow(node, schedule(path, 0, time, true), time, "auto", undefined, true).finished.then(() => node.remove(), () => {});
   }
   // 수가 움직이는 방향의 단위 벡터
@@ -358,6 +363,7 @@ export class Board {
       return this.lightUp(color, king, round);
     }
     if (mate) this.root.classList.add("over"), this.shake(1.6);
+    const turn = turns(order.length, effect === "ufo" ? 2050 : effect === "stomp" ? LASTING.stomp + PRESS * 1000 : LASTING[effect] ?? 900);
     if (ENDINGS[effect]) {
       const { list, time, alone, cues = [] } = ENDINGS[effect](
         order.map(({ man, x, y, distance }, i) => ({ image: man.node, x: x + 0.5, y: y + 0.5, distance, at: turn(i) / 1000 })),
@@ -432,7 +438,7 @@ export class Board {
   // 보드의 불을 끄고 이긴 쪽 기물만 하나씩 비춘다.
   async lightUp(loser, king, round) {
     this.root.classList.add("lights");
-    await wait(650);
+    await wait(450);
     const winners = [...this.men]
       .filter(([, m]) => m.color !== loser)
       .map(([square, man]) => ({ square, man, spot: this.spot(square) }))
@@ -444,9 +450,9 @@ export class Board {
       this.squares.get(square).classList.add("lit");
       this.effects.add(spotlight(x + 0.5, y + 0.5));
       if (!this.mute) sound("light");
-      await wait(man.type === "k" ? 420 : 110);
+      await wait(man.type === "k" ? 400 : 95);
     }
-    await wait(900);
+    await wait(750);
     return this.round === round;
   }
 

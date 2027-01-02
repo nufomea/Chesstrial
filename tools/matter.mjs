@@ -10,7 +10,7 @@ const browser = await chromium.launch();
 const jobs = [];
 for (const matter of ["snow", "ice", "sea", "glass"]) {
   for (const color of "wb") for (const type of "pnbrqk") jobs.push(["piece", matter, color, type]);
-  jobs.push(["board", matter]);
+  jobs.push(["board", matter], ["chip", matter]);
   if (matter !== "glass") jobs.push(["rim", matter]);
 }
 jobs.push(["caustic", "sea"], ["dent", "snow"]);
