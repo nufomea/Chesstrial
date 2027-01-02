@@ -1,66 +1,92 @@
-// SD 캐릭터 기물 그림. 옷과 장식은 재질 색을, 얼굴과 머리는 진영 고유의 색을 쓴다. 좌표는 100×100이다.
-const LOOKS = {
-  w: { hair: ["#fff3cf", "#f2c879"], hairLine: "#8a5a2b", skin: "#ffe9dc", eye: ["#2f6fd0", "#8fd6ff"], blush: "#ff9d9d", ink: "#5a3a2a" },
-  b: { hair: ["#6b5b9a", "#2b2350"], hairLine: "#140e2b", skin: "#fbe0d3", eye: ["#a3174f", "#ff8fb0"], blush: "#f58a94", ink: "#2a1a2c" },
+// 미소녀 SD 기물 그림. 작은 칸에서 알아보도록 얼굴을 크게, 모자를 체스 기물 모양으로 그린다.
+// 모자와 옷은 재질 색을, 머리와 눈은 기물 고유의 색을 쓴다. 좌표는 100×100이다.
+const SIDES = {
+  w: { ink: "#3d2a35", rim: "#ffffff", skin: "#fff0e6", blush: "#ff8f9c" },
+  b: { ink: "#1a1020", rim: "#1a1020", skin: "#ffe3d6", blush: "#f5707f" },
 };
+// [머리, 눈]. 백은 밝게, 흑은 짙게 한다.
+const COLORS = {
+  w: { k: ["#ffd24d", "#d8452f"], q: ["#ff9cc8", "#c42a86"], r: ["#7fdcc6", "#0f8a78"], b: ["#c3a8ff", "#6a3fd0"], n: ["#ff9f5a", "#2d7d3a"], p: ["#a9d8ff", "#2468c8"] },
+  b: { k: ["#a3202c", "#e08a00"], q: ["#8e1c6b", "#e0358f"], r: ["#0f6b62", "#12a88c"], b: ["#4a2c9c", "#8a5cf0"], n: ["#8a3f12", "#3f9a3a"], p: ["#2c4f8c", "#3d8ae8"] },
+};
+const BODY = "M39 69H61C71 71 77 81 79 95H21C23 81 29 71 39 69Z";
+const SIDE_LOCKS = "C24 60 22 65 26 69C30 65 30 56 30 48";
+const FRINGE = {
+  sweep: `M50 23C29 23 23 36 24 52${SIDE_LOCKS}C38 45 44 40 46 34C49 41 59 46 70 48C70 56 70 65 74 69C78 65 76 60 76 52C77 36 71 23 50 23Z`,
+  part: `M50 23C29 23 23 36 24 52${SIDE_LOCKS}C40 45 47 39 50 31C53 39 60 45 70 48C70 56 70 65 74 69C78 65 76 60 76 52C77 36 71 23 50 23Z`,
+  blunt: "M50 23C29 23 23 36 23 52V71H30V45Q50 42 70 45V71H77V52C77 36 71 23 50 23Z",
+  spiky: `M50 23C29 23 23 36 24 52${SIDE_LOCKS}L38 37L43 47L50 36L57 47L62 37L70 48C70 56 70 65 74 69C78 65 76 60 76 52C77 36 71 23 50 23Z`,
+};
+const balls = (list, r) => list.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join("");
 
-const FACE = "M28.5 40C28 54 39 62.5 50 62.5S72 54 71.5 40C71 24 29 24 28.5 40Z";
-const eye = (x, side) => `<ellipse cx="${x}" cy="47" rx="4.5" ry="6.2" fill="url(#e)"/>
-<path d="M${x - 5.6 * side} 43.6Q${x - side} 38.4 ${x + 6 * side} 44.4" class="lash"/>
-<circle cx="${x - 1.5}" cy="44.4" r="1.9" fill="#fff"/><circle cx="${x + 1.7}" cy="50" r="1" fill="#fff" opacity=".85"/>`;
-const face = (c, mouth) => `<path d="${FACE}" fill="${c.skin}" class="ink"/>
-<ellipse cx="34.8" cy="54" rx="3.6" ry="1.9" fill="${c.blush}" opacity=".6"/><ellipse cx="65.2" cy="54" rx="3.6" ry="1.9" fill="${c.blush}" opacity=".6"/>
-${eye(40.5, -1)}${eye(59.5, 1)}${mouth}`;
-const shine = `<path d="M34 27Q50 19 66 27" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" opacity=".5"/>`;
-
+// back: 얼굴 뒤, body: 옷, fringe: 앞머리, hat: 모자
 const FIGURES = {
-  q: (c) => `
-<g class="hair"><path d="M50 16C27 15 22 33 23 49C24 63 12 70 15 84C22 88 29 84 33 77H67C71 84 78 88 85 84C88 70 76 63 77 49C78 33 73 15 50 16Z"/></g>
-<g class="hairline"><path d="M20 80C19 72 26 67 27 57M80 80C81 72 74 67 73 57"/></g>
-<g class="cloth"><path d="M43 61H57C59 70 68 77 75 90Q69 95 62.5 91.5Q56 96 50 92Q44 96 37.5 91.5Q31 95 25 90C32 77 41 70 43 61Z"/></g>
-<g class="trim"><path d="M45.5 71L50 74L54.5 71L60 92Q55 95 50 92Q45 95 40 92Z" opacity=".55"/></g>
-<g class="detail"><path d="M28 86.5Q39 91 50 87.5Q61 91 72 86.5M42 71Q50 75 58 71"/></g>
-<path d="M39 70Q42 78 48 78M61 70Q58 78 52 78" fill="none" stroke="${c.ink}" stroke-width="6.6" stroke-linecap="round"/><path d="M39 70Q42 78 48 78M61 70Q58 78 52 78" fill="none" stroke="${c.skin}" stroke-width="4" stroke-linecap="round"/>
-<g class="cloth"><path d="M43 62C36 60 32 66 34.5 72Q39 75 43 71Z"/><path d="M57 62C64 60 68 66 65.5 72Q61 75 57 71Z"/></g>
-${face(c, `<path d="M47 55.5Q50 58.4 53 55.5" class="mouth"/>`)}
-<g class="hair"><path d="M50 17C32 16 25 29 26 46C26 54 24 58 27 63C32 58 32 48 33 41C38 39 41 35 43 30C44 35 48 39 53 40C52 37 52 34 53 31C56 37 62 40 67 41C68 48 68 58 73 63C76 58 74 54 74 46C75 29 68 16 50 17Z"/></g>${shine}
-<g class="cloth"><path d="M31 25L26 9L37.5 15L42 4.5L50 13L58 4.5L62.5 15L74 9L69 25Q50 16 31 25Z"/><circle cx="26" cy="8.5" r="2.4"/><circle cx="42" cy="4.6" r="2.4"/><circle cx="58" cy="4.6" r="2.4"/><circle cx="74" cy="8.5" r="2.4"/></g>
-<path d="M50 13.6L53.4 17.6L50 21.6L46.6 17.6Z" fill="${c.eye[1]}" stroke="${c.ink}" stroke-width="1.2"/>`,
-
-  n: (c) => `
-<g class="hair"><path d="M62 17C82 10 96 26 90 44C87 54 92 60 88 70C78 68 74 58 75 46C76 36 72 29 63 27Z"/></g>
-<g class="hairline"><path d="M72 22C85 24 84 38 82 47C81 54 83 60 85 65"/></g>
-<path d="M17 92V22" stroke="${c.ink}" stroke-width="5.4" stroke-linecap="round"/><path d="M17 92V22" stroke="${c.hair[1]}" stroke-width="2.6" stroke-linecap="round"/>
-<g class="cloth"><path d="M17 3L23 21Q17 26 11 21Z"/></g>
-<g class="boot"><path d="M38 82H48V93H34Q34 88 38 87ZM52 82H62V87Q66 88 66 93H52Z"/></g>
-<g class="trim"><path d="M41 72H59L69 85Q60 89 50 86Q40 89 31 85Z"/></g>
-<g class="cloth"><path d="M41 61H59L62 74Q50 80 38 74Z"/><path d="M38 74L32 83L42 86L46 77ZM62 74L68 83L58 86L54 77Z"/></g>
-<g class="detail"><path d="M50 64V77M43 68Q50 73 57 68"/></g>
-<path d="M36 69Q27 76 18 71M64 69Q71 74 66 79" fill="none" stroke="${c.ink}" stroke-width="7" stroke-linecap="round"/><path d="M36 69Q27 76 18 71M64 69Q71 74 66 79" fill="none" stroke="${c.skin}" stroke-width="4.2" stroke-linecap="round"/>
-<g class="cloth"><path d="M43 61C34 59 30 66 33 73Q40 74 44 69ZM57 61C66 59 70 66 67 73Q60 74 56 69Z"/></g>
-${face(c, `<path d="M46.5 55Q50 60.5 53.5 55Z" fill="#b8434c" stroke="${c.ink}" stroke-width="1.1" stroke-linejoin="round"/>`)}
-<g class="hair"><path d="M50 20C32 20 26 30 27 44C27 50 25 54 27 58C32 55 32 48 33 42C38 41 42 38 45 33C47 38 51 41 56 41C55 39 55 36 56 34C59 38 63 41 67 42C68 48 68 55 73 58C75 54 73 50 73 44C74 30 68 20 50 20Z"/></g>
-<g class="cloth"><path d="M31 21C23 15 24 5 28 1C36 4 41 10 41 17ZM69 21C77 15 76 5 72 1C64 4 59 10 59 17Z"/></g>
-<g class="trim"><path d="M31.5 16C28.5 12 28.5 8 29.5 6C33 8 35.5 11 36 14ZM68.5 16C71.5 12 71.5 8 70.5 6C67 8 64.5 11 64 14Z"/></g>
-<g class="cloth"><path d="M25 37C23 20 35 11 50 11S77 20 75 37Q71 31 64 29L50 36L36 29Q29 31 25 37Z"/></g>
-<g class="hair"><path d="M45 31C42 22 43 11 50 5C57 11 58 22 55 31Q50 35 45 31Z"/></g>
-<g class="hairline"><path d="M50 10V29"/></g>`,
+  k: {
+    back: `<g class="cape"><path d="M34 66C18 68 9 80 7 95H93C91 80 82 68 66 66Z"/></g><g class="hair"><path d="M50 24C24 22 17 42 21 56L14 62L24 64L21 72L50 70L79 72L76 64L86 62L79 56C83 42 76 22 50 24Z"/></g>`,
+    body: `<g class="fur"><path d="M31 71Q50 84 69 71L74 80Q50 96 26 80Z"/></g>`,
+    fringe: "spiky",
+    hat: `<path d="M29 35C14 24 20 11 33 12C41 12 47 16 50 20C53 16 59 12 67 12C80 11 86 24 71 35Q50 26 29 35Z"/><path d="M46 -2H54V4H61V11H54V20H46V11H39V4H46Z"/>`,
+    band: "M29 35L27 28Q50 18 73 28L71 35Q50 26 29 35Z",
+  },
+  q: {
+    back: `<g class="hair"><path d="M50 22C22 20 15 38 17 54C18 64 5 68 6 82C7 92 18 94 28 90H72C82 94 93 92 94 82C95 68 82 64 83 54C85 38 78 20 50 22Z"/></g>`,
+    body: `<g class="trim"><path d="M50 75L57 82L50 89L43 82Z"/></g>`,
+    fringe: "part",
+    hat: `<path d="M28 34L13 13L33 20L37 5L50 18L63 5L67 20L87 13L72 34Q50 25 28 34Z"/>${balls([[13, 11], [37, 5], [63, 5], [87, 11]], 4)}`,
+  },
+  r: {
+    back: `<g class="hair"><path d="M27 40C12 40 6 50 9 58C5 64 7 70 11 72C9 79 13 86 20 90C27 84 29 77 27 71C31 66 31 60 28 56ZM73 40C88 40 94 50 91 58C95 64 93 70 89 72C91 79 87 86 80 90C73 84 71 77 73 71C69 66 69 60 72 56Z"/></g><g class="crease"><path d="M10 58Q20 62 28 57M12 72Q20 75 27 71M90 58Q80 62 72 57M88 72Q80 75 73 71"/></g>`,
+    body: `<g class="trim"><path d="M39 76H61V85Q58 92 50 95Q42 92 39 85Z"/></g>`,
+    fringe: "blunt",
+    hat: `<path d="M27 35V23L18 18V3H33V11H42V3H58V11H67V3H82V18L73 23V35Q50 28 27 35Z"/>`,
+    seam: "M28 23H72",
+  },
+  b: {
+    back: `<g class="hair"><path d="M50 24C26 24 19 42 22 62H78C81 42 74 24 50 24Z"/>${balls([[18, 64], [82, 64]], 8)}${balls([[15, 75], [85, 75]], 7)}${balls([[14, 86], [86, 86]], 6)}</g>`,
+    body: `<g class="trim"><path d="M46 74H54V80H60V87H54V95H46V87H40V80H46Z"/></g>`,
+    fringe: "blunt",
+    hat: `<path d="M50 4C32 11 23 23 29 35Q50 27 71 35C77 23 68 11 50 4Z"/>${balls([[50, 4]], 4)}`,
+    seam: "M59 12L46 24",
+  },
+  n: {
+    back: `<g class="hair"><path d="M66 20C90 12 99 34 92 50C88 62 97 70 90 88C76 84 69 70 72 54Z"/></g>`,
+    body: `<g class="trim"><path d="M36 73L50 82L64 73L68 80L50 91L32 80Z"/></g>`,
+    fringe: "sweep",
+    mane: "M52 2C72 0 88 16 84 38Q76 36 70 32C72 20 64 10 52 9Z",
+    hat: `<path d="M34 35Q41 30 42 24C36 25 33 31 26 31C17 31 13 24 18 18C24 11 32 7 42 7L45 -1L55 6C69 9 76 21 74 36Q54 28 34 35Z"/>`,
+    dot: [39, 15, 2.6],
+  },
+  p: {
+    back: `<g class="hair"><path d="M50 24C22 22 14 44 17 62C18 70 26 74 34 72H66C74 74 82 70 83 62C86 44 78 22 50 24Z"/></g>`,
+    body: `<g class="trim"><path d="M50 79L37 72V88ZM50 79L63 72V88Z"/></g>`,
+    fringe: "sweep",
+    hat: `<path d="M25 36C23 18 77 18 75 36Q50 27 25 36Z"/>${balls([[50, 12]], 11)}`,
+    scale: 0.88,
+  },
 };
-export const chibiTypes = Object.keys(FIGURES);
+
+// side는 눈꼬리 쪽 방향이다. 눈꼬리를 살짝 내려 순한 인상을 준다.
+const eye = (x, side, c, iris) => `<ellipse cx="${x}" cy="56" rx="6.4" ry="8.6" fill="${iris}"/><ellipse cx="${x}" cy="54" rx="3.4" ry="4.8" fill="${c.ink}"/><ellipse cx="${x}" cy="61.4" rx="3.6" ry="2" fill="#fff" opacity=".45"/>
+<path d="M${x - 6 * side} 47Q${x + 2 * side} 43 ${x + 7.4 * side} 51L${x + 9 * side} 54" fill="none" stroke="${c.ink}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${x - 2}" cy="52" r="2.9" fill="#fff"/>`;
 
 // 재질 m은 pieces.js의 MATERIALS 한 진영이다.
 export function chibiSvg(color, type, m) {
-  const c = LOOKS[color];
-  const art = FIGURES[type](c);
-  const glow = m.glow ? `<filter id="n" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="0" stdDeviation="2" flood-color="${m.glow}"/></filter>` : "";
+  const c = SIDES[color];
+  const [hair, iris] = COLORS[color][type];
+  const f = FIGURES[type];
+  const mane = f.mane ? `<g class="hair"><path d="${f.mane}"/></g>` : "";
+  const outline = `${f.back}<path d="${BODY}"/>${mane}${f.hat}<path d="${FRINGE[f.fringe]}"/>`;
+  const art = `${f.back}<g class="cloth"><path d="${BODY}"/></g>${f.body}
+<path d="M26 48C25 65 38 73 50 73S75 65 74 48C73 30 27 30 26 48Z" fill="${c.skin}" stroke="${c.ink}" stroke-width="2"/>
+<ellipse cx="32.5" cy="65" rx="4" ry="2.3" fill="${c.blush}" opacity=".75"/><ellipse cx="67.5" cy="65" rx="4" ry="2.3" fill="${c.blush}" opacity=".75"/>
+${eye(39.5, -1, c, iris)}${eye(60.5, 1, c, iris)}<path d="M47 66Q50 69.5 53 66" fill="none" stroke="${c.ink}" stroke-width="2" stroke-linecap="round"/>
+<g class="hair"><path d="${FRINGE[f.fringe]}"/></g>${mane}<g class="cloth">${f.hat}</g>
+${f.band ? `<g class="trim"><path d="${f.band}"/></g>` : ""}${f.seam ? `<path d="${f.seam}" fill="none" stroke="${m.stroke}" stroke-width="3" stroke-linecap="round"/>` : ""}${f.dot ? `<circle cx="${f.dot[0]}" cy="${f.dot[1]}" r="${f.dot[2]}" fill="${m.glow ? m.line : c.ink}"/>` : ""}`;
+  const s = (f.scale || 1) * 0.94;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="200" height="200">
-<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="24" x2="76" y1="0" y2="0"><stop stop-color="${m.fill[0]}"/><stop offset=".4" stop-color="${m.fill[1]}"/><stop offset="1" stop-color="${m.fill[2]}"/></linearGradient>
-<linearGradient id="h" x1="0" x2="0" y1="0" y2="1"><stop stop-color="${c.hair[0]}"/><stop offset="1" stop-color="${c.hair[1]}"/></linearGradient>
-<linearGradient id="e" x1="0" x2="0" y1="0" y2="1"><stop offset=".15" stop-color="${c.eye[0]}"/><stop offset="1" stop-color="${c.eye[1]}"/></linearGradient>${glow}
-<filter id="b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.4"/></filter>
-<style>.hair{fill:url(#h);stroke:${c.hairLine};stroke-width:1.7;stroke-linejoin:round}.hairline{fill:none;stroke:${c.hairLine};stroke-width:1.2;stroke-linecap:round;opacity:.55}
-.cloth{fill:url(#g);stroke:${m.stroke};stroke-width:${Math.min(m.width, 2.2)};stroke-linejoin:round}.trim{fill:${m.line};stroke:${m.stroke};stroke-width:1.2;stroke-linejoin:round}
-.detail{fill:none;stroke:${m.line};stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.boot{fill:${m.fill[0]};stroke:${m.stroke};stroke-width:1.7;stroke-linejoin:round}
-.ink{stroke:${c.ink};stroke-width:1.5}.lash{fill:none;stroke:${c.ink};stroke-width:2.3;stroke-linecap:round}.mouth{fill:none;stroke:${c.ink};stroke-width:1.5;stroke-linecap:round}</style></defs>
-<ellipse cx="51" cy="92" rx="31" ry="5" fill="#000" opacity=".3" filter="url(#b)"/><g${glow && ' filter="url(#n)"'}>${art}</g></svg>`;
+<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="20" x2="80" y1="0" y2="0"><stop stop-color="${m.fill[0]}"/><stop offset=".3" stop-color="${m.fill[1]}"/><stop offset=".7" stop-color="${m.fill[1]}"/><stop offset="1" stop-color="${m.fill[2]}"/></linearGradient>
+<style>path,circle{stroke-linejoin:round}.hair{fill:${hair};stroke:${c.ink};stroke-width:2.2}.crease{fill:none;stroke:${c.ink};stroke-width:2}.cloth{fill:url(#g);stroke:${m.glow ? m.stroke : c.ink};stroke-width:2.4}
+.trim{fill:${hair};stroke:${c.ink};stroke-width:2}.cape{fill:${hair};stroke:${c.ink};stroke-width:2.2}.fur{fill:#fff;stroke:${c.ink};stroke-width:2}
+.rim *{fill:${m.glow || c.rim};stroke:${m.glow || c.rim};stroke-width:7}</style></defs>
+<g transform="translate(${50 - 50 * s} ${97 - 95 * s}) scale(${s})"><g class="rim">${outline}</g>${art}</g></svg>`;
 }
