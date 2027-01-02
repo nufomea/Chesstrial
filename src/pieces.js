@@ -1,4 +1,6 @@
 // 기물 그림. 모양(윤곽)과 재질(색과 질감)을 조합해 SVG로 만든다. 좌표는 100×100이다.
+import { chibiSvg } from "./chibi.js";
+
 const BASE = "M27 77H73Q79 78 79 84V87Q79 91 75 91H25Q21 91 21 87V84Q21 78 27 77Z";
 const SHAPES = {
   classic: {
@@ -81,7 +83,7 @@ const MATERIALS = {
     b: { fill: ["#2d3340", "#2d3340", "#2d3340"], stroke: "#0f1218", line: "#e9ecf3", width: 3.6 },
   },
 };
-export const shapeNames = Object.fromEntries(Object.entries(SHAPES).map(([k, v]) => [k, v.name]));
+export const shapeNames = { ...Object.fromEntries(Object.entries(SHAPES).map(([k, v]) => [k, v.name])), chibi: "캐릭터" };
 export const materialNames = Object.fromEntries(Object.entries(MATERIALS).map(([k, v]) => [k, v.name]));
 
 const cache = new Map();
@@ -89,10 +91,16 @@ const cache = new Map();
 export function pieceSrc(shape, material, color, type) {
   const key = [shape, material, color, type].join();
   if (cache.has(key)) return cache.get(key);
-  const { body, line, dot = [] } = SHAPES[shape][type];
   const m = MATERIALS[material][color];
+  const svg = shape === "chibi" ? chibiSvg(color, type, m) : plainSvg(SHAPES[shape][type], material, m);
+  const src = "data:image/svg+xml," + encodeURIComponent(svg.replace(/\n/g, ""));
+  cache.set(key, src);
+  return src;
+}
+
+function plainSvg({ body, line, dot = [] }, material, m) {
   const paths = body.map((d) => `<path d="${d}"/>`).join("");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="200" height="200">
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="200" height="200">
 <defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="22" x2="78" y1="0" y2="0"><stop stop-color="${m.fill[0]}"/><stop offset=".36" stop-color="${m.fill[1]}"/><stop offset="1" stop-color="${m.fill[2]}"/></linearGradient>
 <linearGradient id="s" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#fff" stop-opacity=".28"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".25"/></linearGradient>
 <filter id="b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter></defs>
@@ -103,7 +111,4 @@ ${material === "flat" || m.glow ? "" : `<g fill="url(#s)">${paths}</g>`}
 <g fill="none" stroke="${m.line}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${line.map((d) => `<path d="${d}"/>`).join("")}</g>
 ${dot.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${m.line}"/>`).join("")}
 </svg>`;
-  const src = "data:image/svg+xml," + encodeURIComponent(svg.replace(/\n/g, ""));
-  cache.set(key, src);
-  return src;
 }
